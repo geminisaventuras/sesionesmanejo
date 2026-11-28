@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { collection, doc, onSnapshot, runTransaction, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 import { normalizarConfigNumerica } from '../modules/shared/utils/configNumerica';
 import { fusionarConfiguracion, separarConfiguracion } from '../modules/shared/utils/configuracionHelpers';
+import { construirProyeccionesCursos } from '../modules/inscripcion/utils/preciosCurso';
 
 const APP_ID = 'motoescuela-pro-v1';
 
@@ -64,10 +65,39 @@ export function useConfigProvider(authReady, fbUser, isAdmin = false) {
         // ADR-009 fase 2: `main` solo recibe lo operativo; lo fiscal/interno va a `privada`.
         // `pagoProveedor` sigue en `main` como compatibilidad explícita.
         const { operativa, privada } = separarConfiguracion(payload);
-        await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'configuraciones', 'main'), operativa, { merge: true });
-        if (isAdmin && Object.keys(privada).length > 0) {
-          await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'configuraciones', 'privada'), privada, { merge: true });
-        }
+        const ruta = ['artifacts', APP_ID, 'public', 'data'];
+        const configRef = doc(db, ...ruta, 'configuraciones', 'main');
+        const privadaRef = doc(db, ...ruta, 'configuraciones', 'privada');
+        const cursosRef = collection(db, ...ruta, 'cursos');
+        const sedesRef = collection(db, ...ruta, 'sedes');
+
+        // ERR-098: `preciosCurso` es la fuente que validan las reglas. Si cambia
+        // la tasa, la moneda o cualquier campo que afecte el precio, la proyección
+        // debe escribirse en la misma transacción; si no, todos los registros
+        // quedan en 403 hasta que alguien ejecute el backfill.
+        await runTransaction(db, async (tx) => {
+          const configSnap = await tx.get(configRef);
+          const baseConfig = configSnap.exists() ? configSnap.data() : (configOperativa || {});
+          const nuevaConfig = normalizarConfigNumerica({ ...baseConfig, ...operativa });
+          const [cursosSnap, sedesSnap] = await Promise.all([
+            tx.get(cursosRef),
+            tx.get(sedesRef),
+          ]);
+          const cursos = cursosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          const sedes = sedesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          const proyecciones = construirProyeccionesCursos(cursos, nuevaConfig, sedes);
+
+          tx.set(configRef, operativa, { merge: true });
+          if (isAdmin && Object.keys(privada).length > 0) {
+            tx.set(privadaRef, privada, { merge: true });
+          }
+          for (const { id, proyeccion } of proyecciones) {
+            tx.set(doc(db, ...ruta, 'preciosCurso', id), {
+              ...proyeccion,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        });
       } catch (err) {
         console.warn('[ConfigProvider] Error al guardar configuración:', err.code);
         throw err;
