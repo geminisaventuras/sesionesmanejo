@@ -25,6 +25,14 @@ import {
 } from '../../shared/utils/finanzasHelpers';
 import { construirEventoReprogramacion, COLECCION_AUDITORIA_REPROGRAMACIONES, registrarEvento } from '../services/ReprogramacionAuditService';
 import { detectarConflictosReprogramacion, mensajeConflictoReprogramacion } from '../utils/reprogramacionConflictos';
+import {
+  combinarOcupacionFresca,
+  conflictoLockReprogramacion,
+  lockIdsDelPlan,
+  mensajeLockReprogramacion,
+  planificarLockReprogramacion
+} from '../utils/reprogramacionLock';
+import { LockService } from '../../inscripcion/services/LockService';
 import { mensajeBloqueoConAuditoria } from '../utils/auditoriaReprogramacion';
 import { formatearSede } from '../../shared/utils/sedesHelpers';
 import { calcularEdad } from '../../shared/utils/fechaNacimiento';
@@ -81,6 +89,26 @@ const auditarReprogramacionBloqueada = async ({ reservaId, motivo, antes, despue
     });
   }
   return resultado;
+};
+
+// T-055: lectura fresca del espejo de ocupación para las fechas destino. Dos
+// consultas por fecha (`fecha` y `fecha2`) sin `limit`, unidas por id. Es la
+// fuente de la decisión final en lugar de la lista limitada del contexto.
+const leerOcupacionConfirmadaFresca = async (fechas = []) => {
+  const unicas = [...new Set((fechas || []).filter(Boolean))];
+  if (unicas.length === 0) return [];
+
+  const consultas = [];
+  for (const fecha of unicas) {
+    const base = collection(db, 'ocupacionConfirmada');
+    consultas.push(getDocs(query(base, where('fecha', '==', fecha))));
+    consultas.push(getDocs(query(base, where('fecha2', '==', fecha))));
+  }
+
+  const snapshots = await Promise.all(consultas);
+  return combinarOcupacionFresca(
+    snapshots.map(snap => snap.docs.map(d => ({ id: d.id, ...d.data() })))
+  );
 };
 
 const AdminReservaDetalle = () => {
@@ -828,6 +856,71 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
     }
   };
 
+  // T-055: toma el lock determinista del slot destino y valida contra la
+  // ocupación fresca antes de permitir la escritura. En fallo libera el lock,
+  // audita el intento y devuelve { ok:false }. En éxito el llamador conserva
+  // el lock hasta que el `finally` de `cambiarHorario` lo libere.
+  const prepararReprogramacionConLock = async ({ plan, motivo, antes, despues }) => {
+    const auditarYavisar = async (conflictos, mensaje) => {
+      const resultadoAuditoria = await auditarReprogramacionBloqueada({
+        reservaId: res.id,
+        motivo,
+        antes,
+        despues,
+        conflictos,
+        autorId: user?.uid
+      });
+      showToast(mensajeBloqueoConAuditoria(mensaje, resultadoAuditoria), 'error');
+    };
+
+    const toma = await LockService.crearLock(plan.lockId, user?.uid, plan.metadata);
+    // `renovado:true` significa que ya existe un lock vigente del mismo admin
+    // para el mismo slot: es una confirmación duplicada en curso. Se aborta sin
+    // liberar, porque ese lock pertenece a la otra petición.
+    const confirmacionDuplicada = toma?.data?.renovado === true;
+    if (!toma?.success || confirmacionDuplicada) {
+      await auditarYavisar(
+        conflictoLockReprogramacion(plan),
+        confirmacionDuplicada
+          ? mensajeLockReprogramacion({ code: 'lock-own-active' })
+          : mensajeLockReprogramacion(toma?.error)
+      );
+      return { ok: false };
+    }
+
+    let ocupacion;
+    try {
+      ocupacion = await leerOcupacionConfirmadaFresca(plan.fechas);
+    } catch (error) {
+      await LockService.liberarLock(plan.lockId);
+      await auditarYavisar(
+        conflictoLockReprogramacion(plan, 'ocupacion'),
+        'No pudimos verificar la ocupación del horario destino. Intenta de nuevo.'
+      );
+      return { ok: false };
+    }
+
+    const conflicto = detectarConflictosReprogramacion({
+      reserva: res,
+      ocupacionConfirmada: ocupacion,
+      fechas: plan.fechas,
+      horaId: plan.horaId,
+      instructorId: res.instructorId,
+      motoId: plan.motoId,
+      excluirReservaId: res.id
+    });
+    if (conflicto.bloqueado) {
+      await LockService.liberarLock(plan.lockId);
+      await auditarYavisar(
+        conflicto.conflictos,
+        mensajeConflictoReprogramacion(conflicto.conflictos)
+      );
+      return { ok: false };
+    }
+
+    return { ok: true, lockId: plan.lockId };
+  };
+
    const cambiarHorario = async (payload) => {
     // Guardia de cancelada: no se escribe reserva, espejo, locks ni auditoría.
     if (res.estadoPago === 'Cancelado') {
@@ -835,6 +928,9 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
     }
 
     const { modo } = payload;
+    // T-055: lock del slot destino vigente durante toda la escritura; se libera
+    // en el `finally`, también si el batch o una confirmación abortan.
+    let lockReprogramacion = null;
 
     try {
       // ─────────────────────────────────────────────────────
@@ -847,53 +943,41 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
           return showToast('Faltan datos: fecha D2, bloque o motivo', 'error');
         }
 
-        // D9: el guardado se bloquea si otra reserva ocupa el tutor/moto en el
-        // bloque de reposición. Se audita el intento (motivo + conflictos).
-        const motoD2 = res.traeMoto === 'Sí' ? null : (motoReposicionId || res.motoAsignadaId || null);
-        const conflictoD2 = detectarConflictosReprogramacion({
+        // T-055: se toma el lock determinista del slot destino y se decide con
+        // ocupación fresca (sin el limit 100 del contexto). Si algo falla, el
+        // lock se libera y el intento queda auditado.
+        const planD2 = planificarLockReprogramacion({
           reserva: res,
-          ocupacionConfirmada: reservas,
-          fechas: [nuevaFecha2],
-          horaId: horaIdReposicion,
-          instructorId: res.instructorId,
-          motoId: motoD2,
-          excluirReservaId: res.id
+          modo: 'reponer_d2',
+          destino: { nuevaFecha2, horaIdReposicion, motoReposicionId }
         });
-        if (conflictoD2.bloqueado) {
-          const resultadoAuditoria = await auditarReprogramacionBloqueada({
-            reservaId: res.id,
-            motivo,
-            antes: {
-              fecha: res.fecha,
-              fecha2: res.fecha2,
-              horaId: res.horaId,
-              horaIdReposicion: res.horaIdReposicion || null,
-              motoAsignadaId: res.motoAsignadaId || null,
-              motoReposicionId: res.motoReposicionId || null
-            },
-            despues: {
-              fecha: res.fecha,
-              fecha2: nuevaFecha2,
-              horaId: res.horaId,
-              horaIdReposicion,
-              motoAsignadaId: res.motoAsignadaId || null,
-              motoReposicionId: motoReposicionId || null
-            },
-            conflictos: conflictoD2.conflictos,
-            autorId: user?.uid
-          });
-          return showToast(
-            mensajeBloqueoConAuditoria(
-              mensajeConflictoReprogramacion(conflictoD2.conflictos),
-              resultadoAuditoria
-            ),
-            'error'
-          );
+        if (!planD2) {
+          return showToast('Faltan datos del bloque destino para bloquear el horario', 'error');
         }
 
         // Proveedor de reposición derivado del catálogo de motos (SSOT).
         // NO sobrescribe proveedorId de D1.
         const proveedorReposicionId = derivarProveedorReposicion(motoReposicionId, motos);
+
+        const snapshotAntes = {
+          fecha: res.fecha,
+          fecha2: res.fecha2,
+          horaId: res.horaId,
+          horaIdReposicion: res.horaIdReposicion || null,
+          motoAsignadaId: res.motoAsignadaId || null,
+          motoReposicionId: res.motoReposicionId || null,
+          proveedorReposicionId: res.proveedorReposicionId || null
+        };
+
+        const snapshotDespues = {
+          fecha: res.fecha,                      // D1 inmutable
+          fecha2: nuevaFecha2,                    // D2 movido
+          horaId: res.horaId,                     // bloque original inmutable
+          horaIdReposicion,                       // bloque real de reposición
+          motoAsignadaId: res.motoAsignadaId || null,
+          motoReposicionId: motoReposicionId || null,
+          proveedorReposicionId
+        };
 
         // D2-FINANZAS: si D2 lo cubre otro proveedor, se normaliza el mapa
         // D1/D2 y se calcula la deuda del original por sobrepago legacy.
@@ -970,29 +1054,20 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
           if (!confirmado) return;
         }
 
+        // T-055: el lock se toma justo antes de escribir, después de las
+        // confirmaciones, para no retenerlo mientras el admin decide.
+        const preparacionD2 = await prepararReprogramacionConLock({
+          plan: planD2,
+          motivo,
+          antes: snapshotAntes,
+          despues: snapshotDespues
+        });
+        if (!preparacionD2.ok) return;
+        lockReprogramacion = preparacionD2.lockId;
+
         const batch = writeBatch(db);
         const reservaRef = doc(db, 'artifacts/motoescuela-pro-v1/public/data/reservas', res.id);
         const ocupacionRef = doc(db, 'ocupacionConfirmada', res.id);
-
-        const snapshotAntes = {
-          fecha: res.fecha,
-          fecha2: res.fecha2,
-          horaId: res.horaId,
-          horaIdReposicion: res.horaIdReposicion || null,
-          motoAsignadaId: res.motoAsignadaId || null,
-          motoReposicionId: res.motoReposicionId || null,
-          proveedorReposicionId: res.proveedorReposicionId || null
-        };
-
-        const snapshotDespues = {
-          fecha: res.fecha,                      // D1 inmutable
-          fecha2: nuevaFecha2,                    // D2 movido
-          horaId: res.horaId,                     // bloque original inmutable
-          horaIdReposicion,                       // bloque real de reposición
-          motoAsignadaId: res.motoAsignadaId || null,
-          motoReposicionId: motoReposicionId || null,
-          proveedorReposicionId
-        };
 
         const evento = {
           id: `reprog_${Date.now()}`,
@@ -1100,8 +1175,11 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
           autorRol: 'admin'
         });
 
-        // Liberar locks asociados
-        const locksOriginales = await obtenerLocksDeReserva(res);
+        // Liberar locks asociados, excluyendo los del lock de reprogramación:
+        // se libera en el finally y el batch no debe borrar sus IDs D2.
+        const idsLockReprogramacionD2 = new Set(lockIdsDelPlan(planD2));
+        const locksOriginales = (await obtenerLocksDeReserva(res))
+          .filter(lock => !idsLockReprogramacionD2.has(lock.id));
         locksOriginales.forEach(lock => {
           batch.delete(doc(db, 'locks', lock.id));
           batch.delete(doc(db, 'ocupacionTemporal', lock.id));
@@ -1144,46 +1222,6 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
         return showToast('Faltan datos: fecha y horario', 'error');
       }
 
-      // D9: cross-check duro antes de escribir. Si el tutor/moto ya están
-      // ocupados en D1 o D2, se bloquea y se audita el intento.
-      const motoTotal = res.traeMoto === 'Sí' ? null : (res.motoAsignadaId || null);
-      const conflictoTotal = detectarConflictosReprogramacion({
-        reserva: res,
-        ocupacionConfirmada: reservas,
-        fechas: [nuevaFecha, nuevaFecha2].filter(Boolean),
-        horaId: nuevoHoraId,
-        instructorId: res.instructorId,
-        motoId: motoTotal,
-        excluirReservaId: res.id
-      });
-      if (conflictoTotal.bloqueado) {
-        const resultadoAuditoria = await auditarReprogramacionBloqueada({
-          reservaId: res.id,
-          motivo,
-          antes: {
-            fecha: res.fecha,
-            fecha2: res.fecha2,
-            horaId: res.horaId,
-            motoAsignadaId: res.motoAsignadaId || null
-          },
-          despues: {
-            fecha: nuevaFecha,
-            fecha2: nuevaFecha2,
-            horaId: nuevoHoraId,
-            motoAsignadaId: res.motoAsignadaId || null
-          },
-          conflictos: conflictoTotal.conflictos,
-          autorId: user?.uid
-        });
-        return showToast(
-          mensajeBloqueoConAuditoria(
-            mensajeConflictoReprogramacion(conflictoTotal.conflictos),
-            resultadoAuditoria
-          ),
-          'error'
-        );
-      }
-
       const horarioAnterior = {
         fecha: res.fecha,
         fecha2: res.fecha2,
@@ -1195,6 +1233,17 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
         fecha2: nuevaFecha2,
         horaId: nuevoHoraId
       };
+
+      // T-055: lock determinista del slot destino + decisión con ocupación
+      // fresca (sin el limit 100 del contexto). Se libera en el finally.
+      const planTotal = planificarLockReprogramacion({
+        reserva: res,
+        modo: 'cambio_total',
+        destino: { nuevaFecha, nuevaFecha2, nuevoHoraId }
+      });
+      if (!planTotal) {
+        return showToast('Faltan datos del bloque destino para bloquear el horario', 'error');
+      }
 
       // Confirmación especial para reservas aprobadas
       if (res.estadoPago === 'Aprobado') {
@@ -1218,6 +1267,16 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
         );
         if (!confirmado) return;
       }
+
+      // T-055: lock justo antes de escribir, tras las confirmaciones.
+      const preparacionTotal = await prepararReprogramacionConLock({
+        plan: planTotal,
+        motivo,
+        antes: horarioAnterior,
+        despues: horarioNuevo
+      });
+      if (!preparacionTotal.ok) return;
+      lockReprogramacion = preparacionTotal.lockId;
 
       const batch = writeBatch(db);
       const reservaRef = doc(db, 'artifacts/motoescuela-pro-v1/public/data/reservas', res.id);
@@ -1272,7 +1331,11 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
         autorRol: 'admin'
       });
 
-      const locksOriginales = await obtenerLocksDeReserva(res);
+      // Liberar locks originales, excluyendo los del lock de reprogramación
+      // (se libera en el finally para conservar el lote completo).
+      const idsLockReprogramacionTotal = new Set(lockIdsDelPlan(planTotal));
+      const locksOriginales = (await obtenerLocksDeReserva(res))
+        .filter(lock => !idsLockReprogramacionTotal.has(lock.id));
       locksOriginales.forEach(lock => {
         batch.delete(doc(db, 'locks', lock.id));
         batch.delete(doc(db, 'ocupacionTemporal', lock.id));
@@ -1307,6 +1370,15 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
     } catch (error) {
       console.error('[AdminReservaDetalle] Error cambiando horario:', error);
       showToast('Error al cambiar horario: ' + error.message, 'error');
+    } finally {
+      if (lockReprogramacion) {
+        try {
+          await LockService.liberarLock(lockReprogramacion);
+        } catch (error) {
+          // El TTL de 10 min queda como respaldo; no se oculta el resultado.
+          console.warn('[AdminReservaDetalle] Lock de reprogramación no liberado:', error?.code || error?.message);
+        }
+      }
     }
   };
 

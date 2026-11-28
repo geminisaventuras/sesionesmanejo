@@ -426,6 +426,11 @@ export function filtrarSedesPorUbicacion(sedes = [], opciones = {}) {
     base = conCadena.slice();
     alcance = 'todas';
     aviso = 'No hay sedes en tu ciudad, municipio ni estado. Mostramos todas las disponibles.';
+  } else {
+    // Perfil legacy sin cadena geográfica (ERR-091): no hay filtro que aplicar,
+    // pero tampoco se puede devolver vacío porque ocultaría sedes vendibles.
+    base = conCadena.slice();
+    alcance = 'todas';
   }
 
   if (alcance !== 'todas' && sinUbicacion.length > 0) {
