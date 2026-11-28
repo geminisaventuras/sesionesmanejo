@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { collection, doc, onSnapshot, runTransaction, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, getDocs, onSnapshot, runTransaction, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 import { normalizarConfigNumerica } from '../modules/shared/utils/configNumerica';
 import { fusionarConfiguracion, separarConfiguracion } from '../modules/shared/utils/configuracionHelpers';
@@ -75,16 +75,19 @@ export function useConfigProvider(authReady, fbUser, isAdmin = false) {
         // la tasa, la moneda o cualquier campo que afecte el precio, la proyección
         // debe escribirse en la misma transacción; si no, todos los registros
         // quedan en 403 hasta que alguien ejecute el backfill.
+        // El Transaction.get del SDK web solo acepta DocumentReference: las
+        // colecciones se leen con getDocs antes de abrir la transacción.
+        const [cursosSnap, sedesSnap] = await Promise.all([
+          getDocs(cursosRef),
+          getDocs(sedesRef),
+        ]);
+        const cursos = cursosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const sedes = sedesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
         await runTransaction(db, async (tx) => {
           const configSnap = await tx.get(configRef);
           const baseConfig = configSnap.exists() ? configSnap.data() : (configOperativa || {});
           const nuevaConfig = normalizarConfigNumerica({ ...baseConfig, ...operativa });
-          const [cursosSnap, sedesSnap] = await Promise.all([
-            tx.get(cursosRef),
-            tx.get(sedesRef),
-          ]);
-          const cursos = cursosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          const sedes = sedesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
           const proyecciones = construirProyeccionesCursos(cursos, nuevaConfig, sedes);
 
           tx.set(configRef, operativa, { merge: true });
