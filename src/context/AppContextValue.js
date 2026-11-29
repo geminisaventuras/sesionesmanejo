@@ -16,7 +16,7 @@ export const AppContext = createContext({
   isReservationConflict: () => false, findAvailableResources: () => null,
   calcularBaseUSD: () => 0, showToast: () => {},
   setUser: () => {}, setAutoLoginData: () => {},
-  saveConfig: async () => {}, saveSede: async () => {},
+  saveConfig: async () => {}, actualizarTasasDesdeFuente: async () => {}, saveSede: async () => {},
   saveGeografia: async () => {},
   saveHorario: async () => {}, saveCurso: async () => {},
   saveInstructor: async () => {}, saveProveedor: async () => {},

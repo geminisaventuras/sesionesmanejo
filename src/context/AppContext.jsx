@@ -52,6 +52,7 @@ export const AppProvider = ({ children }) => {
   const contextValue = useMemo(() => ({
     config: cfg.config,
     saveConfig: cfg.saveConfig,
+    actualizarTasasDesdeFuente: cfg.actualizarTasasDesdeFuente,
     sedes: firestore.sedes,
     saveSede: firestore.saveSede,
     estados: firestore.estados,

@@ -4,13 +4,14 @@ import { db } from '../firebase';
 import { normalizarConfigNumerica } from '../modules/shared/utils/configNumerica';
 import { fusionarConfiguracion, separarConfiguracion } from '../modules/shared/utils/configuracionHelpers';
 import { construirProyeccionesCursos } from '../modules/inscripcion/utils/preciosCurso';
+import { MODOS_TASAS, consultarTasasFuente, decidirActualizacion, resolverFuenteTasas } from '../modules/shared/utils/tasasFuentes';
 
 const APP_ID = 'motoescuela-pro-v1';
 
 const INITIAL_CONFIG = {
   monedaPagoStaff: 'USD', tasaUSD: 600, tasaEUR: 700, precioBase: 35, recargoGuarenas: 5,
   recargoSinBici: 10, descuentoMotoPropia: 5, descuentoPromo: 0, pagoInstructor: 15, pagoProveedor: 10,
-  autoTasas: false, pagoMovilEscuela: { banco: 'Banesco', telefono: '04127185256', cedula: '19497344', codigo: '0134' }, monedaCobroClientes: 'EUR'
+  modoTasas: 'auto_bcv', fuenteTasas: 'bcv_oficial', autoTasas: false, pagoMovilEscuela: { banco: 'Banesco', telefono: '04127185256', cedula: '19497344', codigo: '0134' }, monedaCobroClientes: 'EUR'
 };
 
 export function useConfigProvider(authReady, fbUser, isAdmin = false) {
@@ -110,5 +111,64 @@ export function useConfigProvider(authReady, fbUser, isAdmin = false) {
     }
   };
 
-  return { config, saveConfig, INITIAL_CONFIG };
+  /**
+   * T-169: cuando el admin vuelve a modo automático (o pulsa "Actualizar
+   * ahora"), consulta la fuente y escribe tasa + `preciosCurso` con la misma
+   * transacción de `saveConfig`. Así no hay que esperar al cron ni ejecutar el
+   * script Node, y la matriz de precios nunca queda desfasada (ERR-098).
+   */
+  const actualizarTasasDesdeFuente = async ({
+    modoTasas = MODOS_TASAS.AUTO_BCV,
+    fuenteTasas,
+    maxVariacionPct = 25,
+    permitirVariacionAlta = false,
+  } = {}) => {
+    if (!isAdmin) throw new Error('Solo un administrador puede actualizar las tasas.');
+
+    const fuenteResuelta = resolverFuenteTasas(fuenteTasas || config.fuenteTasas);
+
+    // El BCV no permite CORS (y Cloudflare no valida su TLS): el navegador no
+    // puede leerlo. En ese modo solo se persiste modo/fuente y el cron/script
+    // hace la actualización real. DolarAPI sí se consulta desde el cliente.
+    if (!fuenteResuelta.urls) {
+      await saveConfig({
+        ...config,
+        modoTasas,
+        fuenteTasas: fuenteResuelta.clave,
+      });
+      return {
+        programado: true,
+        fuente: fuenteResuelta.clave,
+        decision: { tasaUSD: config.tasaUSD, tasaEUR: config.tasaEUR },
+      };
+    }
+
+    const { fuente: fuenteUsada, usd, eur } = await consultarTasasFuente(fuenteResuelta);
+    const decision = decidirActualizacion({
+      config,
+      usd,
+      eur,
+      maxVariacionPct,
+      permitirVariacionAlta,
+    });
+
+    if (decision.bloqueado) {
+      const error = new Error(`Variación fuera del límite: ${decision.fueraDeRango.join('; ')}`);
+      error.codigo = 'variacion_alta';
+      error.detalle = decision.fueraDeRango.join('; ');
+      throw error;
+    }
+
+    await saveConfig({
+      ...config,
+      tasaUSD: decision.tasaUSD,
+      tasaEUR: decision.tasaEUR,
+      modoTasas,
+      fuenteTasas: fuenteUsada,
+    });
+
+    return { decision, usd, eur, fuente: fuenteUsada };
+  };
+
+  return { config, saveConfig, actualizarTasasDesdeFuente, INITIAL_CONFIG };
 }

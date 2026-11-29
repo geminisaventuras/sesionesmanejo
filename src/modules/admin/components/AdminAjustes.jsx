@@ -14,10 +14,11 @@ import {
 } from 'lucide-react';
 
 const AdminAjustes = memo(() => {
- const { config, saveConfig, user, logoutUser, metodosPago } = useContext(AppContext);
+ const { config, saveConfig, actualizarTasasDesdeFuente, user, logoutUser, metodosPago } = useContext(AppContext);
 const { showToast } = useToast();
   const navigate = useNavigate();
   const [saving, setSaving] = useState(false);
+  const [actualizandoTasas, setActualizandoTasas] = useState(false);
 
   // Estado local inicializado VACÍO, sin valores de prueba
   const [localCfg, setLocalCfg] = useState(null);
@@ -28,6 +29,8 @@ const { showToast } = useToast();
       setLocalCfg({
         monedaPagoStaff: config.monedaPagoStaff || 'USD',
         monedaCobroClientes: config.monedaCobroClientes || 'EUR',
+        modoTasas: config.modoTasas || 'auto_bcv',
+        fuenteTasas: config.fuenteTasas || 'bcv_oficial',
                 tasaUSD: config.tasaUSD ?? '',
         tasaEUR: config.tasaEUR ?? '',
         tasaUSDT: config.tasaUSDT ?? '',
@@ -78,6 +81,76 @@ const { showToast } = useToast();
     }
   }, [localCfg, saveConfig, showToast, configListo]);
 
+  // T-169: al volver a modo automático se consulta la API y se escribe de
+  // inmediato (misma transacción que saveConfig: tasa + preciosCurso).
+  const ejecutarActualizacionTasas = useCallback(async ({ permitirVariacionAlta = false } = {}) => {
+    if (!actualizarTasasDesdeFuente) {
+      showToast('La actualización de tasas no está disponible.', 'error');
+      return;
+    }
+    setActualizandoTasas(true);
+    const aplicar = async (permitir) => {
+      const resultado = await actualizarTasasDesdeFuente({
+        fuenteTasas: localCfg?.fuenteTasas,
+        modoTasas: 'auto_bcv',
+        permitirVariacionAlta: permitir,
+      });
+      if (resultado.programado) {
+        setLocalCfg(prev => ({ ...prev, modoTasas: 'auto_bcv', fuenteTasas: resultado.fuente }));
+        showToast(
+          'Modo BCV oficial activado. La tasa se actualiza con el cron/script; en DEV: npm run tasas:bcv:apply.',
+          'success'
+        );
+        return;
+      }
+      setLocalCfg(prev => ({
+        ...prev,
+        modoTasas: 'auto_bcv',
+        fuenteTasas: resultado.fuente,
+        tasaUSD: resultado.decision.tasaUSD,
+        tasaEUR: resultado.decision.tasaEUR,
+      }));
+      showToast(
+        `Tasas actualizadas: USD ${resultado.decision.tasaUSD} · EUR ${resultado.decision.tasaEUR}`,
+        'success'
+      );
+    };
+    try {
+      try {
+        await aplicar(permitirVariacionAlta);
+      } catch (error) {
+        if (error?.codigo === 'variacion_alta' && !permitirVariacionAlta) {
+          const forzar = window.confirm(`La variación supera el 25% (${error.detalle}). ¿Aplicar de todos modos?`);
+          if (!forzar) {
+            setLocalCfg(prev => ({ ...prev, modoTasas: config.modoTasas || 'manual' }));
+            showToast('Actualización cancelada: variación fuera del límite.', 'error');
+            return;
+          }
+          await aplicar(true);
+        } else {
+          throw error;
+        }
+      }
+    } catch (error) {
+      setLocalCfg(prev => ({ ...prev, modoTasas: config.modoTasas || 'manual' }));
+      showToast('No se pudieron actualizar las tasas: ' + (error.message || 'error de red'), 'error');
+    } finally {
+      setActualizandoTasas(false);
+    }
+  }, [actualizarTasasDesdeFuente, localCfg?.fuenteTasas, showToast, config.modoTasas]);
+
+  const handleModoChange = useCallback(async (e) => {
+    const nuevoModo = e.target.value;
+    if (nuevoModo !== 'auto_bcv') {
+      setLocalCfg(prev => ({ ...prev, modoTasas: nuevoModo }));
+      return;
+    }
+    // Al volver a automático se consulta la API y se aplica de inmediato.
+    // Si el salto supera el 25%, el guard pide una segunda confirmación.
+    setLocalCfg(prev => ({ ...prev, modoTasas: 'auto_bcv' }));
+    await ejecutarActualizacionTasas();
+  }, [ejecutarActualizacionTasas]);
+
   const handleLogout = useCallback(async () => {
     if (logoutUser) await logoutUser();
     navigate('/');
@@ -127,7 +200,41 @@ const { showToast } = useToast();
           </button>
           {secciones.tasas && (
             <div className="px-4 pb-4 space-y-3">
-                            <Input label="Tasa Dólar (USD BCV)" type="number" step="0.01" value={localCfg.tasaUSD} onChange={e => setLocalCfg({ ...localCfg, tasaUSD: e.target.value })} icon={Activity} />
+              <Select
+                label="Modo de tasa"
+                options={[
+                  { id: 'auto_bcv', nombre: 'Automática (cron/script)' },
+                  { id: 'manual', nombre: 'Manual (solo edición aquí)' }
+                ]}
+                value={localCfg.modoTasas || 'auto_bcv'}
+                onChange={handleModoChange}
+                helperText={localCfg.modoTasas === 'manual'
+                  ? 'El cron no actualiza las tasas; las editas tú en esta pantalla.'
+                  : 'El cron diario actualiza USD/EUR después del BCV y sobrescribe estos valores.'}
+              />
+              <Select
+                label="Fuente automática"
+                options={[
+                  { id: 'bcv_oficial', nombre: 'BCV oficial (recomendada)' },
+                  { id: 'dolarapi_bcv', nombre: 'DolarAPI (BCV, puede atrasarse)' }
+                ]}
+                value={localCfg.fuenteTasas || 'bcv_oficial'}
+                onChange={e => setLocalCfg({ ...localCfg, fuenteTasas: e.target.value })}
+                disabled={localCfg.modoTasas === 'manual'}
+                helperText="BCV oficial se lee con el cron/script; el navegador no puede por CORS/TLS. DolarAPI puede atrasarse."
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => ejecutarActualizacionTasas()}
+                disabled={actualizandoTasas || localCfg.modoTasas === 'manual'}
+                className="!py-2 text-sm w-full"
+              >
+                {actualizandoTasas
+                  ? 'Procesando...'
+                  : (localCfg.fuenteTasas === 'bcv_oficial' ? 'Activar modo BCV' : 'Actualizar tasas ahora')}
+              </Button>
+              <Input label="Tasa Dólar (USD BCV)" type="number" step="0.01" value={localCfg.tasaUSD} onChange={e => setLocalCfg({ ...localCfg, tasaUSD: e.target.value })} icon={Activity} />
               <Input label="Tasa Euro (EUR BCV)" type="number" step="0.01" value={localCfg.tasaEUR} onChange={e => setLocalCfg({ ...localCfg, tasaEUR: e.target.value })} icon={Activity} />
               <Input label="Tasa USDT (Paralelo)" type="number" step="0.01" value={localCfg.tasaUSDT} onChange={e => setLocalCfg({ ...localCfg, tasaUSDT: e.target.value })} icon={Activity} />
               <Select label="Moneda de Cobro a Clientes" options={['USD', 'EUR', 'VES', 'USDT']} value={localCfg.monedaCobroClientes || 'EUR'} onChange={e => setLocalCfg({ ...localCfg, monedaCobroClientes: e.target.value })} />

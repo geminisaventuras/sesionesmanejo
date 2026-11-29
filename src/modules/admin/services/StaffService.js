@@ -76,6 +76,8 @@ export const StaffService = {
         descuentoPromo: 0,
         pagoInstructor: 15,
         pagoProveedor: 10,
+        modoTasas: 'auto_bcv',
+        fuenteTasas: 'bcv_oficial',
         autoTasas: false,
         pagoMovilEscuela: {
           banco: 'Banesco',

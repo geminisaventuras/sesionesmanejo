@@ -20,7 +20,9 @@ export const CAMPOS_PRIVADOS = Object.freeze([
   'finanzas', // incluye `iva`
   'tasaUSDT',
   'pagoInstructor',
-  'autoTasas',
+  'modoTasas', // T-169: manual | auto_bcv (controla el cron de tasas)
+  'fuenteTasas', // T-169: fuente automática registrada (dolarapi_bcv)
+  'autoTasas', // legado: se conserva por compatibilidad; `modoTasas` manda
   'promocionActiva',
   'metodoPagoStaffDefault',
   'bancoDefaultStaff'
