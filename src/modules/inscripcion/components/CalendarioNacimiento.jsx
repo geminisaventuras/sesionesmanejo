@@ -4,6 +4,10 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 const ITEM_HEIGHT = 48;
 
+// Días reales del mes/año (febrero bisiesto incluido). Evita ofrecer 31/02.
+const diasEnMes = (ano, mes) =>
+  new Date(Number(ano) || new Date().getFullYear(), Number(mes) || 1, 0).getDate();
+
 const SelectorColumna = ({ items, selected, onSelect }) => {
   const containerRef = useRef(null);
   const itemRefs = useRef([]);
@@ -135,6 +139,18 @@ const SelectorColumna = ({ items, selected, onSelect }) => {
 };
 
 export function CalendarioNacimiento({ tempFechaNacimiento, setTempFechaNacimiento, onConfirm, onClose }) {
+  const anoActual = new Date().getFullYear();
+  const anoSeleccionado = Number(tempFechaNacimiento.ano) || anoActual;
+  const mesSeleccionado = Number(tempFechaNacimiento.mes) || 1;
+  const dias = diasEnMes(anoSeleccionado, mesSeleccionado);
+
+  useEffect(() => {
+    if (!tempFechaNacimiento.dia) return;
+    if (Number(tempFechaNacimiento.dia) > dias) {
+      setTempFechaNacimiento(prev => ({ ...prev, dia: String(dias).padStart(2, '0') }));
+    }
+  }, [dias, tempFechaNacimiento.dia]);
+
   return (
     <div className="fixed inset-0 z-50 bg-white flex flex-col">
       <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 shrink-0">
@@ -149,7 +165,7 @@ export function CalendarioNacimiento({ tempFechaNacimiento, setTempFechaNacimien
         <div className="flex-1 flex flex-col items-center"><span className="text-sm font-bold text-gray-700 uppercase tracking-wider">Año</span><div className="w-8 h-0.5 bg-blue-400 mt-1 rounded-full"></div></div>
       </div>
       <div className="flex-1 flex gap-0 px-4 min-h-0">
-        <div className="flex-1 relative"><SelectorColumna items={Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0'))} selected={tempFechaNacimiento.dia || '01'} onSelect={(val) => setTempFechaNacimiento(prev => ({ ...prev, dia: val }))} /></div>
+        <div className="flex-1 relative"><SelectorColumna items={Array.from({ length: dias }, (_, i) => String(i + 1).padStart(2, '0'))} selected={tempFechaNacimiento.dia || '01'} onSelect={(val) => setTempFechaNacimiento(prev => ({ ...prev, dia: val }))} /></div>
         <div className="w-0.5 bg-gray-300/80 mx-1 my-4 rounded-full" />
         <div className="flex-1 relative"><SelectorColumna items={['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']} selected={tempFechaNacimiento.mes ? ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'][parseInt(tempFechaNacimiento.mes)-1] : 'Ene'} onSelect={(val) => { const idx = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'].indexOf(val); setTempFechaNacimiento(prev => ({ ...prev, mes: String(idx + 1).padStart(2, '0') })); }} /></div>
         <div className="w-0.5 bg-gray-300/80 mx-1 my-4 rounded-full" />

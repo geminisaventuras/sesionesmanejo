@@ -4,7 +4,7 @@ import { z } from 'zod';
 export const paso1Schema = z.object({
   nombre: z.string().min(2, 'Nombre: mínimo 2 letras').max(50),
   apellido: z.string().min(2, 'Apellido: mínimo 2 letras').max(50),
-  cedula: z.string().regex(/^\d{7,10}$/, 'Cédula: 7 a 10 dígitos'),
+  cedula: z.string().regex(/^(?!0+$)\d{7,10}$/, 'Cédula: 7 a 10 dígitos válidos'),
   diaNac: z.string().regex(/^\d{1,2}$/, 'Día inválido'),
   mesNac: z.string().regex(/^\d{1,2}$/, 'Mes inválido'),
   anoNac: z.string().regex(/^\d{4}$/, 'Año inválido'),
@@ -17,8 +17,8 @@ export const paso1Schema = z.object({
   ciudadId: z.string().min(1, 'Selecciona ciudad'),
   zona: z.string().min(1, 'Indica zona/dirección'),
   correo: z.string().email('Correo inválido'),
-  telefono: z.string().regex(/^\d{11}$/, 'Teléfono: 11 dígitos'),
-  contactoEmergencia: z.string().regex(/^\d{11}$/, 'Contacto emergencia: 11 dígitos'),
+  telefono: z.string().regex(/^0[24]\d{9}$/, 'Teléfono: 11 dígitos (formato Venezuela)'),
+  contactoEmergencia: z.string().regex(/^0[24]\d{9}$/, 'Contacto emergencia: 11 dígitos (formato Venezuela)'),
   condicionMedica: z.enum(['si', 'no'], { message: 'Completa información de salud' }),
   detalleCondicion: z.string().optional(),
 });
@@ -26,8 +26,8 @@ export const paso1Schema = z.object({
 // Esquema para paso 4 (pago)
 export const paso4Schema = z.object({
   pagoBanco: z.string().min(1, 'Selecciona banco'),
-  pagoTelefono: z.string().regex(/^\d{11}$/, 'Teléfono origen: 11 dígitos'),
-  pagoCedula: z.string().regex(/^\d{7,10}$/, 'Cédula titular: 7 a 10 dígitos'),
+  pagoTelefono: z.string().regex(/^0[24]\d{9}$/, 'Teléfono origen: 11 dígitos (formato Venezuela)'),
+  pagoCedula: z.string().regex(/^(?!0+$)\d{7,10}$/, 'Cédula titular: 7 a 10 dígitos válidos'),
   pagoRef: z.string().regex(/^\d{4}$/, 'Referencia: 4 dígitos'),
 });
 
@@ -46,7 +46,7 @@ export const loginEstudianteSchema = z.object({
 export const inscripcionSchema = z.object({
   nombre: z.string().min(2).max(50),
   apellido: z.string().min(2).max(50),
-  cedula: z.string().regex(/^\d{7,10}$/),
+  cedula: z.string().regex(/^(?!0+$)\d{7,10}$/),
   diaNac: z.string().regex(/^\d{1,2}$/),
   mesNac: z.string().regex(/^\d{1,2}$/),
   anoNac: z.string().regex(/^\d{4}$/),
@@ -59,8 +59,8 @@ export const inscripcionSchema = z.object({
   ciudadId: z.string().min(1).optional(),
   zona: z.string().min(1),
   correo: z.string().email(),
-  telefono: z.string().regex(/^\d{11}$/),
-  contactoEmergencia: z.string().regex(/^\d{11}$/),
+  telefono: z.string().regex(/^0[24]\d{9}$/),
+  contactoEmergencia: z.string().regex(/^0[24]\d{9}$/),
   sabeBicicleta: z.enum(['Sí', 'No']),
   traeMoto: z.enum(['Sí', 'No']),
   tipoMoto: z.enum(['Automática', 'Sincrónica']),
@@ -82,10 +82,17 @@ export function validarPaso1(datos) {
     return { success: false, errores };
   }
   
-  // Validar mayoría de edad
+  // Validar que la fecha exista realmente: JS desborda 1990-02-31 a marzo.
   const { diaNac, mesNac, anoNac } = result.data;
-  const fechaNac = new Date(`${anoNac}-${mesNac.padStart(2, '0')}-${diaNac.padStart(2, '0')}T12:00:00`);
-  if (isNaN(fechaNac.getTime())) {
+  const diaNum = Number(diaNac);
+  const mesNum = Number(mesNac);
+  const anoNum = Number(anoNac);
+  const fechaNac = new Date(anoNum, mesNum - 1, diaNum, 12, 0, 0);
+  const fechaValida = fechaNac.getFullYear() === anoNum &&
+    fechaNac.getMonth() === mesNum - 1 &&
+    fechaNac.getDate() === diaNum &&
+    anoNum >= 1900;
+  if (!fechaValida) {
     return { success: false, errores: { fechaNac: 'Fecha de nacimiento inválida' } };
   }
   

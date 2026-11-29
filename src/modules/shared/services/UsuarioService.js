@@ -1,6 +1,7 @@
 // @build: 2026-10-09 | id: USUARIO-SERVICE | desc: SSOT del perfil del usuario (colección usuarios/{uid})
 import { doc, getDoc, setDoc, Timestamp } from 'firebase/firestore';
 import { db } from '../../../firebase';
+import { capitalizarPrimera } from '../utils/textoHelpers';
 
 const APP_ID = 'motoescuela-pro-v1';
 const buildRef = (uid) => doc(db, 'artifacts', APP_ID, 'public', 'data', 'usuarios', uid);
@@ -28,8 +29,8 @@ export const UsuarioService = {
         uid: String(uid),
         correo: String(correo).toLowerCase(),
         cedula: String(form.cedula || ''),
-        nombre: form.nombre || '',
-        apellido: form.apellido || '',
+        nombre: capitalizarPrimera(String(form.nombre || '')),
+        apellido: capitalizarPrimera(String(form.apellido || '')),
         telefono: form.telefono || '',
         contactoEmergencia: form.contactoEmergencia || '',
         fechaNacimiento,
@@ -40,7 +41,7 @@ export const UsuarioService = {
         municipioId: form.municipioId || '',
         ciudad: form.ciudad || '',
         ciudadId: form.ciudadId || '',
-        zona: form.zona || '',
+        zona: capitalizarPrimera(String(form.zona || '')),
         condicionMedica: form.condicionMedica || '',
         detalleCondicion: form.detalleCondicion || '',
         updatedAt: Timestamp.now()

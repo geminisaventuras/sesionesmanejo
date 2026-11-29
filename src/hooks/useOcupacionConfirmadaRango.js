@@ -1,7 +1,8 @@
 // @build: 2026-11-20 | id: FIX-DISPONIBILIDAD-RANGO | desc: Ocupación confirmada para todo el rango de fechas visible (no solo D1/D2)
 import { useState, useEffect, useMemo } from 'react';
 import { collection, query, where, limit, onSnapshot, getDocs } from 'firebase/firestore';
-import { db } from '../firebase';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth, db } from '../firebase';
 import { useStableArray } from './useStableArray';
 
 const ESTADOS_PAGO_ACTIVOS = ['Pendiente', 'Aprobado'];
@@ -26,12 +27,32 @@ export function useOcupacionConfirmadaRango({
   const ocupacion = useStableArray(ocupacionRaw);
   const [cargando, setCargando] = useState(Boolean(fechaInicio && fechaFin));
   const [error, setError] = useState(null);
+  // ERR-097: `ocupacionConfirmada` exige isAuth() en reglas. Si el listener
+  // arranca antes del login (o de la auth anónima), recibe permission-denied y
+  // la UI queda con ocupación vacía. Se refresca la suscripción al autenticar.
+  const [authListo, setAuthListo] = useState(false);
+  const [authUid, setAuthUid] = useState(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setAuthUid(user?.uid || null);
+      setAuthListo(true);
+    });
+    return () => unsub();
+  }, []);
 
   const rangoKey = useMemo(() => `${fechaInicio || ''}|${fechaFin || ''}`, [fechaInicio, fechaFin]);
 
   useEffect(() => {
     if (!fechaInicio || !fechaFin) {
       setOcupacion([]);
+      setCargando(false);
+      return;
+    }
+    if (!authListo) return;
+    if (!authUid) {
+      setOcupacion([]);
+      setError(null);
       setCargando(false);
       return;
     }
@@ -115,7 +136,7 @@ export function useOcupacionConfirmadaRango({
       unsub1();
       unsub2();
     };
-  }, [rangoKey, limitDocs, tiempoReal]);
+  }, [rangoKey, limitDocs, tiempoReal, authListo, authUid]);
 
   return {
     ocupacion,
