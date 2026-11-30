@@ -99,15 +99,15 @@ export default function TeoricoPublicoView() {
               Aprende, practica y domina tu moto
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-slate-300 sm:text-base">
-              Empieza con el Reto Vial, entrena con emuladores interactivos y sigue con los
-              cursos. Todo desde tu teléfono.
+              Empieza con el Reto Vial, juega y practica con experiencias interactivas y sigue
+              con los cursos. Todo desde tu teléfono.
             </p>
             <ul className="mt-5 flex flex-wrap gap-2 text-xs font-semibold text-slate-200">
               <li className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/10">
                 <Target size={14} aria-hidden="true" /> Test gratuito
               </li>
               <li className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/10">
-                <Zap size={14} aria-hidden="true" /> 4 emuladores
+                <Zap size={14} aria-hidden="true" /> {EMULADOS.length} experiencias de práctica
               </li>
               <li className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/10">
                 <BookOpen size={14} aria-hidden="true" /> Cursos en línea
@@ -174,10 +174,10 @@ export default function TeoricoPublicoView() {
           <div className="flex items-end justify-between gap-4">
             <div>
               <h2 id="emuladores-titulo" className="text-xl font-black tracking-tight sm:text-2xl">
-                Emuladores
+                Juegos y emuladores
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                Práctica interactiva, separada del test. Cada uno con su página.
+                Práctica interactiva, separada del test y con una página para cada experiencia.
               </p>
             </div>
             <Link
@@ -189,7 +189,7 @@ export default function TeoricoPublicoView() {
             </Link>
           </div>
 
-          <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             {EMULADOS.map((modulo) => {
               const Icono = modulo.icono;
               return (

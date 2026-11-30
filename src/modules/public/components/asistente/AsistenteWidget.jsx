@@ -3,18 +3,36 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ChevronLeft, MessageCircle, Send, X } from 'lucide-react';
 import { preguntarAsistente } from '../../utils/asistente';
 import { segmentarEnlacesAsistente } from '../../utils/enlacesAsistente';
+import {
+  INTENCIONES,
+  detectarIntencion,
+  etiquetaFuente,
+  formatearActualizado,
+  normalizarRespuesta,
+  resolverLocal,
+} from '../../utils/chatbotIntenciones';
 import { crearInteresado } from '../../services/InteresadosCRMService';
 import { crearConversacion, guardarMensaje, registrarTurno } from '../../services/ConversacionesIAService';
 import { CONSENTIMIENTO_VERSION, normalizarInteresado, primerNombre } from '../../utils/crmHelpers';
 import PasoIdentidad from './PasoIdentidad';
 
-const CHIPS = ['Packs y precios', 'Sedes y horarios', 'Requisitos para empezar', 'Clinica de equilibrio'];
 const CLAVE_IDENTIDAD = 'motoapp.chat.identidad';
 const GATE_VACIO = { nombre: '', telefono: '', consentimiento: false };
 
-function saludo(nombre) {
-  const corto = primerNombre(nombre);
-  return `Hola${corto ? `, ${corto}` : ''}. Soy el asistente de Motoapp. Puedo ayudarte con packs, precios, sedes, requisitos y como son las sesiones de manejo. Que quieres saber?`;
+// Fase 0: el saludo y la ayuda se responden sin red; el resto va al Worker.
+function mensajeInicial(nombre) {
+  const local = resolverLocal(INTENCIONES.SALUDO, { nombre });
+  return {
+    rol: 'bot',
+    texto: local.texto,
+    fuente: local.fuente,
+    actualizadoEn: new Date().toISOString(),
+    estado: 'ok',
+    quickReplies: local.quickReplies,
+    whatsapp: null,
+    motivo: null,
+    reintentable: false,
+  };
 }
 
 // Solo se guarda la referencia, nunca el telefono ni la transcripcion.
@@ -40,7 +58,9 @@ export default function AsistenteWidget({ pantallaCompleta = false } = {}) {
   const navigate = useNavigate();
   const [abierto, setAbierto] = useState(pantallaCompleta);
   const [identidad, setIdentidad] = useState(leerIdentidad);
-  const [mensajes, setMensajes] = useState(() => [{ rol: 'bot', texto: saludo(leerIdentidad()?.nombre) }]);
+  const [mensajes, setMensajes] = useState(() => [mensajeInicial(leerIdentidad()?.nombre)]);
+  const [sugerencias, setSugerencias] = useState(() => mensajeInicial(leerIdentidad()?.nombre).quickReplies);
+  const [ultimaPregunta, setUltimaPregunta] = useState('');
   const [texto, setTexto] = useState('');
   const [cargando, setCargando] = useState(false);
   const [whatsapp, setWhatsapp] = useState(null);
@@ -93,36 +113,79 @@ export default function AsistenteWidget({ pantallaCompleta = false } = {}) {
     listaRef.current?.scrollTo({ top: listaRef.current.scrollHeight, behavior: 'smooth' });
   };
 
-  const enviar = async (valor) => {
+  const procesar = async (valor, { agregarUsuario = true } = {}) => {
     const pregunta = String(valor ?? texto).trim();
     if (!pregunta || cargando || !identidad) return;
     const historial = mensajes
       .slice(1)
+      .filter((mensaje) => mensaje.rol === 'user' || (mensaje.estado || 'ok') === 'ok')
       .slice(-6)
       .map((mensaje) => ({ rol: mensaje.rol === 'user' ? 'usuario' : 'asistente', texto: mensaje.texto }));
-    setMensajes((previos) => [...previos, { rol: 'user', texto: pregunta }]);
-    setTexto('');
+    const intencion = detectarIntencion(pregunta).id;
+    // Fase 0: saludo/ayuda se resuelven localmente; el resto lo responde el Worker.
+    // Las respuestas meta no se persisten: evitan el rate limit del Worker y no son
+    // transcripcion auditada; solo se registra el contenido delegado a la KB/IA.
+    const local = resolverLocal(intencion, { nombre: identidad.nombre });
+    setUltimaPregunta(pregunta);
     setCargando(true);
-    if (identidad.conversacionId) {
+    if (agregarUsuario) setMensajes((previos) => [...previos, { rol: 'user', texto: pregunta }]);
+    setTexto('');
+    if (local.delegar && identidad.conversacionId) {
       guardarMensaje(identidad.conversacionId, { rol: 'usuario', texto: pregunta });
     }
-    const resultado = await preguntarAsistente({ mensaje: pregunta, pagina: window.location.pathname, historial });
-    const textoRespuesta = resultado.respuesta || 'No pude responder ahora. Intenta de nuevo o escribenos por WhatsApp.';
-    setMensajes((previos) => [...previos, { rol: 'bot', texto: textoRespuesta }]);
-    if (resultado.derivarWhatsapp && resultado.whatsappUrl) setWhatsapp(resultado.whatsappUrl);
+
+    let respuesta = null;
+    let kbVersion = null;
+    let bot;
+    if (local.delegar) {
+      respuesta = await preguntarAsistente({ mensaje: pregunta, pagina: window.location.pathname, historial, intencion });
+      kbVersion = respuesta?.kbVersion || null;
+      bot = normalizarRespuesta({ resultado: respuesta, intencion });
+    } else {
+      bot = {
+        rol: 'bot',
+        texto: local.texto,
+        fuente: local.fuente,
+        actualizadoEn: new Date().toISOString(),
+        estado: 'ok',
+        quickReplies: local.quickReplies,
+        whatsapp: null,
+        motivo: null,
+        reintentable: false,
+      };
+    }
+
+    setMensajes((previos) => [...previos, bot]);
+    setSugerencias(bot.quickReplies?.length ? bot.quickReplies : []);
+    if (bot.whatsapp) setWhatsapp(bot.whatsapp);
     setCargando(false);
-    if (identidad.conversacionId) {
+
+    if (local.delegar && identidad.conversacionId) {
       guardarMensaje(identidad.conversacionId, {
         rol: 'asistente',
-        texto: textoRespuesta,
-        fuente: resultado.fuente,
-        kbVersion: resultado.kbVersion,
+        texto: bot.texto,
+        fuente: ['ia', 'kb'].includes(bot.fuente) ? bot.fuente : null,
+        kbVersion,
       });
       registrarTurno(identidad.conversacionId, {
         pagina: window.location.pathname,
-        derivacionWhatsapp: Boolean(resultado.derivarWhatsapp),
+        derivacionWhatsapp: Boolean(bot.whatsapp || respuesta?.derivarWhatsapp),
       });
     }
+  };
+
+  const enviar = (valor) => procesar(valor ?? texto);
+
+  // Reintenta la ultima pregunta sin duplicar la burbuja del usuario ni el error previo.
+  const reintentar = () => {
+    if (!ultimaPregunta || cargando) return;
+    setMensajes((previos) => {
+      const ultimo = previos[previos.length - 1];
+      return ultimo && ultimo.rol === 'bot' && ultimo.estado && ultimo.estado !== 'ok'
+        ? previos.slice(0, -1)
+        : previos;
+    });
+    procesar(ultimaPregunta, { agregarUsuario: false });
   };
 
   const empezar = async (evento) => {
@@ -162,7 +225,10 @@ export default function AsistenteWidget({ pantallaCompleta = false } = {}) {
     };
     guardarIdentidad(nueva);
     setIdentidad(nueva);
-    setMensajes([{ rol: 'bot', texto: saludo(nueva.nombre) }]);
+    const inicial = mensajeInicial(nueva.nombre);
+    setMensajes([inicial]);
+    setSugerencias(inicial.quickReplies);
+    setUltimaPregunta('');
     setGate(GATE_VACIO);
     setGuardandoIdentidad(false);
   };
@@ -234,60 +300,84 @@ export default function AsistenteWidget({ pantallaCompleta = false } = {}) {
               />
             ) : (
               <>
-                <div ref={listaRef} role="log" aria-live="polite" className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-slate-50 px-4 py-4">
-                  {mensajes.map((mensaje, indice) => (
-                    <p
-                      key={`${mensaje.rol}-${indice}`}
-                      className={
-                        mensaje.rol === 'user'
-                          ? 'ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-slate-900 px-3 py-2 text-sm text-white'
-                          : 'w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm bg-white px-3 py-2 text-sm text-slate-800 shadow-sm ring-1 ring-slate-200'
-                      }
-                    >
-                      {mensaje.rol === 'user'
-                        ? mensaje.texto
-                        : segmentarEnlacesAsistente(mensaje.texto).map((segmento, posicion) => (
-                          segmento.tipo === 'enlace' ? (
-                            <Link
-                              key={`enlace-${posicion}`}
-                              to={segmento.ruta}
-                              onClick={cerrar}
-                              className="font-bold text-sky-700 underline underline-offset-2"
-                            >
-                              {segmento.valor}
-                            </Link>
-                          ) : (
-                            <Fragment key={`texto-${posicion}`}>{segmento.valor}</Fragment>
-                          )
-                        ))}
-                    </p>
-                  ))}
+                <div ref={listaRef} role="log" aria-live="polite" aria-busy={cargando} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-slate-50 px-4 py-4">
+                  {mensajes.map((mensaje, indice) => {
+                    const esUltimo = indice === mensajes.length - 1;
+                    const esError = mensaje.rol === 'bot' && mensaje.estado && mensaje.estado !== 'ok';
+                    const etiqueta = mensaje.rol === 'bot' && mensaje.estado === 'ok' ? etiquetaFuente(mensaje.fuente) : null;
+                    return (
+                      <div
+                        key={`${mensaje.rol}-${indice}`}
+                        role={esError ? 'alert' : undefined}
+                        className={
+                          mensaje.rol === 'user'
+                            ? 'ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-slate-900 px-3 py-2 text-sm text-white'
+                            : esError
+                              ? 'w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm bg-rose-50 px-3 py-2 text-sm text-rose-800 shadow-sm ring-1 ring-rose-200'
+                              : 'w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm bg-white px-3 py-2 text-sm text-slate-800 shadow-sm ring-1 ring-slate-200'
+                        }
+                      >
+                        {mensaje.rol === 'user'
+                          ? mensaje.texto
+                          : segmentarEnlacesAsistente(mensaje.texto).map((segmento, posicion) => (
+                            segmento.tipo === 'enlace' ? (
+                              <Link
+                                key={`enlace-${posicion}`}
+                                to={segmento.ruta}
+                                onClick={cerrar}
+                                className="font-bold text-sky-700 underline underline-offset-2"
+                              >
+                                {segmento.valor}
+                              </Link>
+                            ) : (
+                              <Fragment key={`texto-${posicion}`}>{segmento.valor}</Fragment>
+                            )
+                          ))}
+                        {etiqueta && (
+                          <span className="mt-1 block text-[10px] font-medium leading-tight text-slate-400">
+                            {etiqueta}{mensaje.actualizadoEn ? ` · ${formatearActualizado(mensaje.actualizadoEn)}` : ''}
+                          </span>
+                        )}
+                        {esError && esUltimo && mensaje.reintentable && (
+                          <button
+                            type="button"
+                            onClick={reintentar}
+                            className="mt-2 inline-flex rounded-full border border-rose-300 px-3 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                          >
+                            Reintentar
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                   {cargando && (
-                    <p className="w-fit rounded-2xl rounded-bl-sm bg-white px-3 py-2 text-xs font-semibold text-slate-500 shadow-sm ring-1 ring-slate-200">
+                    <p role="status" className="w-fit rounded-2xl rounded-bl-sm bg-white px-3 py-2 text-xs font-semibold text-slate-500 shadow-sm ring-1 ring-slate-200">
                       El asistente esta escribiendo...
                     </p>
                   )}
                   {whatsapp && (
-                    <a href={whatsapp} target="_blank" rel="noreferrer" className="inline-flex rounded-xl bg-emerald-500 px-3 py-2 text-xs font-black text-white">
+                    <a href={whatsapp} target="_blank" rel="noreferrer" aria-label="Continuar la conversacion por WhatsApp" className="inline-flex rounded-xl bg-emerald-500 px-3 py-2 text-xs font-black text-white">
                       Continuar por WhatsApp
                     </a>
                   )}
                 </div>
 
                 <div className="shrink-0 border-t border-slate-200 bg-white px-3 pb-[max(0.6rem,env(safe-area-inset-bottom))] pt-2">
-                  <div className="mb-2 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                    {CHIPS.map((chip) => (
-                      <button
-                        key={chip}
-                        type="button"
-                        onClick={() => enviar(chip)}
-                        disabled={cargando}
-                        className="shrink-0 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-slate-400 disabled:opacity-50"
-                      >
-                        {chip}
-                      </button>
-                    ))}
-                  </div>
+                  {sugerencias.length > 0 && (
+                    <div role="group" aria-label="Sugerencias" className="mb-2 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                      {sugerencias.map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() => enviar(chip)}
+                          disabled={cargando}
+                          className="shrink-0 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-slate-400 disabled:opacity-50"
+                        >
+                          {chip}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <form onSubmit={(evento) => { evento.preventDefault(); enviar(); }} className="flex items-end gap-2">
                     <textarea
                       ref={compositorRef}

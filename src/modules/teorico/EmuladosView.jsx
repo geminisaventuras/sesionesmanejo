@@ -40,21 +40,23 @@ function HubEmulados() {
           <div className="mt-8 max-w-2xl">
             <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-200 ring-1 ring-white/15">
               <Sparkles size={14} aria-hidden="true" />
-              Práctica interactiva
+              Juegos y emuladores
             </span>
             <h1 className="mt-3 text-3xl font-black leading-tight tracking-tight sm:text-4xl md:text-5xl">
-              Emuladores
+              Práctica interactiva
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-slate-300 sm:text-base">
-              Practica situaciones reales sin riesgo: posiciones en el carril, inspección de la moto,
-              curvas y controles. Sin registro y pensado para el teléfono.
+              Explora emuladores y rutas de aprendizaje con retos breves, feedback inmediato y
+              práctica pensada para el teléfono.
             </p>
             <ul className="mt-5 flex flex-wrap gap-2 text-xs font-semibold text-slate-200">
               <li className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/10">
                 <Smartphone size={14} aria-hidden="true" /> Desde el móvil
               </li>
               <li className="rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/10">Sin registro</li>
-              <li className="rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/10">4 categorías</li>
+              <li className="rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/10">
+                {EMULADOS.length} experiencias
+              </li>
             </ul>
           </div>
         </div>
@@ -66,10 +68,10 @@ function HubEmulados() {
             <div className="flex items-end justify-between gap-4">
               <div>
                 <h2 id="emulados-titulo" className="text-xl font-black tracking-tight sm:text-2xl">
-                  Elige una categoría
+                  Elige un reto
                 </h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  Cada emulador abre su propia página a pantalla completa.
+                  Cada experiencia abre su propia página, pensada para practicar sin riesgo.
                 </p>
               </div>
             </div>
@@ -147,7 +149,7 @@ function DetalleEmulado() {
             aria-label="Volver a Emuladores"
           >
             <ArrowLeft size={16} aria-hidden="true" />
-            <span>Emuladores</span>
+            <span>Práctica</span>
           </Link>
           <span className="min-w-0 truncate text-[11px] font-semibold text-slate-400 sm:text-xs">
             {emulado.titulo}

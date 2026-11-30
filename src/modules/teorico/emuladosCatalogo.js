@@ -1,12 +1,14 @@
 // @build: 2026-11-24 | id: EMULADOS-CATALOGO | desc: Catálogo único de emuladores con carga diferida
 import React from 'react';
-import { Compass, ShieldCheck, Target, Zap } from 'lucide-react';
+import { Compass, Gamepad2, Radar, ShieldCheck, Target, Zap } from 'lucide-react';
 
-// Los simuladores se cargan solo al abrir su página: no pesan en el hub ni en el Reto Vial.
+// Las experiencias se cargan solo al abrir su página: no pesan en el hub ni en el Reto Vial.
 const EmuladoCarril = React.lazy(() => import('./entrenador_t_ctico_de_carril_1_2_3_y_puntos_ciegos.tsx'));
 const EmuladoTclocs = React.lazy(() => import('./inspector_visual_t_clocs_360.tsx'));
 const EmuladoSlpr = React.lazy(() => import('./simulador_de_inclinaci_n_y_contramanillar_slpr.tsx'));
 const EmuladoCabina = React.lazy(() => import('./cabina_controles_sin_mirar.tsx'));
+const JuegoRutaTclocs = React.lazy(() => import('./RutaTclocsGame.jsx'));
+const JuegoRadarRiesgos = React.lazy(() => import('./RadarRiesgosGame.jsx'));
 
 export const EMULADOS = [
   {
@@ -44,6 +46,24 @@ export const EMULADOS = [
     icono: Compass,
     accent: 'bg-amber-50 text-amber-700 border-amber-200',
     Componente: EmuladoCabina,
+  },
+  {
+    id: 'ruta-tclocs',
+    titulo: 'Ruta T-CLOCS: prepárate antes de rodar',
+    resumen: 'Juego guiado de 12 decisiones con progreso, racha y puntos de experiencia.',
+    detalle: '6 paradas · 12 preguntas',
+    icono: Gamepad2,
+    accent: 'bg-violet-50 text-violet-700 border-violet-200',
+    Componente: JuegoRutaTclocs,
+  },
+  {
+    id: 'radar-riesgos',
+    titulo: 'Radar de riesgos',
+    resumen: 'Detecta señales en escenas urbanas y decide cómo ganar margen para responder.',
+    detalle: '3 escenas · observa y decide',
+    icono: Radar,
+    accent: 'bg-rose-50 text-rose-700 border-rose-200',
+    Componente: JuegoRadarRiesgos,
   },
 ];
 
