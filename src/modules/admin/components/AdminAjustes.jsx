@@ -3,6 +3,7 @@ import { useContext, useState, useEffect, useCallback, memo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AppContext } from '../../../context/AppContextValue';
 import { useToast } from '../../shared/components/ToastProvider';
+import { decidirActualizacion } from '../../shared/utils/tasasFuentes';
 import { Button, Input, Select } from '../../../components/UI';
 import { BANCOS_NOMBRES, BANCOS_CODIGOS } from '../../../constants/bancos';
 import AppShell from '../../shared/components/AppShell';
@@ -60,12 +61,38 @@ const { showToast } = useToast();
 
   const configListo = localCfg !== null;
 
+  // FT-092: el Guardar manual también protege contra un typo en las tasas.
+  // Si la variación contra la tasa vigente supera el 25%, pide confirmación
+  // (mismo umbral que el cron/script) antes de escribir tasa + preciosCurso.
+  const confirmarVariacionTasas = useCallback((nuevas) => {
+    const usd = Number(nuevas?.tasaUSD);
+    const eur = Number(nuevas?.tasaEUR);
+    const actualUSD = Number(config?.tasaUSD);
+    const actualEUR = Number(config?.tasaEUR);
+    if (!(usd > 0) || !(eur > 0) || !(actualUSD > 0) || !(actualEUR > 0)) return true;
+    if (usd === actualUSD && eur === actualEUR) return true;
+    const decision = decidirActualizacion({
+      config: { tasaUSD: actualUSD, tasaEUR: actualEUR },
+      usd: { tasa: usd },
+      eur: { tasa: eur },
+      maxVariacionPct: 25,
+    });
+    if (!decision.bloqueado) return true;
+    return window.confirm(
+      `La variación de tasas supera el 25% (${decision.fueraDeRango.join('; ')}). ¿Guardar de todos modos?`
+    );
+  }, [config?.tasaUSD, config?.tasaEUR]);
+
    const doSave = useCallback(async () => {
     if (!configListo) return false;
     if (localCfg.metodoPagoStaffDefault &&
         localCfg.metodoPagoStaffDefault !== 'efectivo' &&
         !localCfg.bancoDefaultStaff) {
       showToast('Banco requerido para el método de pago seleccionado', 'error');
+      return false;
+    }
+    if (!confirmarVariacionTasas(localCfg)) {
+      showToast('Guardado cancelado: la variación de tasas supera el 25%.', 'error');
       return false;
     }
     setSaving(true);
@@ -79,7 +106,7 @@ const { showToast } = useToast();
     } finally {
       setSaving(false);
     }
-  }, [localCfg, saveConfig, showToast, configListo]);
+  }, [localCfg, saveConfig, showToast, configListo, confirmarVariacionTasas]);
 
   // T-169: al volver a modo automático se consulta la API y se escribe de
   // inmediato (misma transacción que saveConfig: tasa + preciosCurso).
@@ -96,9 +123,18 @@ const { showToast } = useToast();
         permitirVariacionAlta: permitir,
       });
       if (resultado.programado) {
-        setLocalCfg(prev => ({ ...prev, modoTasas: 'auto_bcv', fuenteTasas: resultado.fuente }));
+        // FT-092: el BCV no se puede leer desde el navegador; al activar el
+        // modo se muestran los valores realmente guardados (no lo escrito a
+        // mano) y se explica cuándo se actualiza.
+        setLocalCfg(prev => ({
+          ...prev,
+          modoTasas: 'auto_bcv',
+          fuenteTasas: resultado.fuente,
+          tasaUSD: resultado.decision?.tasaUSD ?? prev.tasaUSD,
+          tasaEUR: resultado.decision?.tasaEUR ?? prev.tasaEUR,
+        }));
         showToast(
-          'Modo BCV oficial activado. La tasa se actualiza con el cron/script; en DEV: npm run tasas:bcv:apply.',
+          'Modo BCV oficial activado. La tasa se actualizará en la próxima corrida (lun-vie 18:00 VET) o con el script; el navegador no puede leer el BCV. Se muestran los valores guardados.',
           'success'
         );
         return;
@@ -232,7 +268,7 @@ const { showToast } = useToast();
               >
                 {actualizandoTasas
                   ? 'Procesando...'
-                  : (localCfg.fuenteTasas === 'bcv_oficial' ? 'Activar modo BCV' : 'Actualizar tasas ahora')}
+                  : (localCfg.fuenteTasas === 'bcv_oficial' ? 'Usar BCV oficial (cron)' : 'Actualizar tasas ahora')}
               </Button>
               <Input label="Tasa Dólar (USD BCV)" type="number" step="0.01" value={localCfg.tasaUSD} onChange={e => setLocalCfg({ ...localCfg, tasaUSD: e.target.value })} icon={Activity} />
               <Input label="Tasa Euro (EUR BCV)" type="number" step="0.01" value={localCfg.tasaEUR} onChange={e => setLocalCfg({ ...localCfg, tasaEUR: e.target.value })} icon={Activity} />
