@@ -613,14 +613,22 @@ service cloud.firestore {
       allow update: if isAuth() && (
         (
           resource.data.userId == request.auth.uid &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['expiresAt'])
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['expiresAt']) &&
+          (
+            !('createdAt' in resource.data) ||
+            request.resource.data.expiresAt <= resource.data.createdAt + duration.value(1800, 's')
+          )
         ) ||
         (
           // B-LOCKS-EXPIRADOS-BLOQUEAN: toma de un lock vencido de otro usuario.
           resource.data.expiresAt < request.time &&
           request.resource.data.userId == request.auth.uid &&
           request.resource.data.expiresAt is timestamp &&
-          request.resource.data.expiresAt <= request.time + duration.value(900, 's')
+          request.resource.data.expiresAt <= request.time + duration.value(900, 's') &&
+          (
+            !('createdAt' in request.resource.data) ||
+            request.resource.data.expiresAt <= request.resource.data.createdAt + duration.value(1800, 's')
+          )
         )
       );
       allow delete: if isAuth() && (
@@ -641,14 +649,22 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/locks/$(lockId)) &&
           get(/databases/$(database)/documents/locks/$(lockId)).data.userId == request.auth.uid &&
           resource.data.userId == request.auth.uid &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['expiresAt'])
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['expiresAt']) &&
+          (
+            !('createdAt' in resource.data) ||
+            request.resource.data.expiresAt <= resource.data.createdAt + duration.value(1800, 's')
+          )
         ) ||
         (
           // Toma del espejo temporal cuando el lock ya venció.
           resource.data.expiresAt < request.time &&
           getAfter(/databases/$(database)/documents/locks/$(lockId)).data.userId == request.auth.uid &&
           request.resource.data.expiresAt is timestamp &&
-          request.resource.data.expiresAt <= request.time + duration.value(900, 's')
+          request.resource.data.expiresAt <= request.time + duration.value(900, 's') &&
+          (
+            !('createdAt' in request.resource.data) ||
+            request.resource.data.expiresAt <= request.resource.data.createdAt + duration.value(1800, 's')
+          )
         )
       );
       allow delete: if isAuth() && (

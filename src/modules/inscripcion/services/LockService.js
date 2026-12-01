@@ -54,6 +54,9 @@ export const LockService = {
     const expiresAt = Timestamp.fromMillis(Date.now() + LOCK_DURATION_MS - CLOCK_SKEW_MARGIN_MS);
     const datosBase = {
       esquema: 'recursos-v1',
+      // ERR-114 / anti-acaparamiento: la vida total del lock se acota en reglas
+      // a 30 min desde createdAt; no se puede renovar indefinidamente.
+      createdAt: Timestamp.now(),
       expiresAt,
       userId,
       instructorId: metadata.instructorId || null,
@@ -226,6 +229,7 @@ export const LockService = {
         if (!declarados) continue;
         const payload = {
           esquema: 'recursos-v1',
+          createdAt: Timestamp.now(),
           expiresAt,
           userId,
           instructorId: metadata.instructorId || null,
