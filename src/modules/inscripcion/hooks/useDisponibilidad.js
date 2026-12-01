@@ -1,7 +1,8 @@
 // @build: 2026-09-10.00-41-00 | id: FIX-028-PRIORIDAD-INSTRUCTOR-B | backup: useDisponibilidad.js.backup-20260910-004100 | desc: Prioridad determinista in-line para estado reactivo de UI
 import { useEffect, useMemo, useState } from 'react';
 import { ordenarHorarios } from '../../shared/utils/horarios';
-import { filtrarLocksDeOtros } from '../utils/locksHelpers';
+import { construirOcupacionCache } from '../utils/ocupacionCache';
+import { traeMotoPropia } from '../utils/solapamientoHelpers';
 const MAX_DIAS_RESERVA = 30;
 
 const isPastBlock = (fecha, label, todayStr) => {
@@ -37,7 +38,7 @@ const calcularDisponibilidadBloque = (
     .filter(i => !ocupacionCache.instructores[`${fecha1}_${bloque.id}_${i.id}`] &&
                  !ocupacionCache.instructores[`${fecha2}_${bloque.id}_${i.id}`]);
 
-  const necesitaMoto = traeMoto !== 'Sí';
+  const necesitaMoto = !traeMotoPropia(traeMoto);
 
   let motosDisponibles = [];
   if (necesitaMoto) {
@@ -111,46 +112,10 @@ export function useDisponibilidad({
     return d.toISOString().split('T')[0];
   }, [form.fecha1]);
 
-const ocupacionCache = useMemo(() => {
-  const cache = {
-    instructores: {},
-    motos: {},
-    instructoresReservas: {},
-    motosReservas: {},
-  };
-
-  // ✅ CORREGIDO: declarar ANTES de usar
-  const reservasDeOtros = (ocupacionConfirmada || []).filter(r => r.userId !== currentUserId);
-  const locksDeOtros = filtrarLocksDeOtros(activeLocks, currentUserId);
-
-  reservasDeOtros.forEach(r => {
-    if (r.estadoPago !== 'Pendiente' && r.estadoPago !== 'Aprobado') return;
-    const fechas = [r.fecha, r.fecha2].filter(Boolean);
-    fechas.forEach(f => {
-      if (r.instructorId) {
-        const key = `${f}_${r.horaId}_${r.instructorId}`;
-        cache.instructores[key] = true;
-        cache.instructoresReservas[key] = true;
-      }
-      if (r.motoAsignadaId && r.traeMoto !== 'Sí') {
-        const key = `${f}_${r.horaId}_${r.motoAsignadaId}`;
-        cache.motos[key] = true;
-        cache.motosReservas[key] = true;
-      }
-    });
-  });
-
-  locksDeOtros.forEach(lock => {
-    if (lock.instructorId) {
-      cache.instructores[`${lock.fecha}_${lock.horaId}_${lock.instructorId}`] = true;
-    }
-    if (lock.motoAsignadaId) {
-      cache.motos[`${lock.fecha}_${lock.horaId}_${lock.motoAsignadaId}`] = true;
-    }
-  });
-
-  return cache;
-}, [ocupacionConfirmada, activeLocks, currentUserId]);
+const ocupacionCache = useMemo(
+  () => construirOcupacionCache({ ocupacionConfirmada, activeLocks, currentUserId }),
+  [ocupacionConfirmada, activeLocks, currentUserId]
+);
 
   const diasDisponibles = useMemo(() => {
     if (!form.sedeId || !form.tipoMoto) return [];
