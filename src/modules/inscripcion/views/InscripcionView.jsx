@@ -1565,8 +1565,11 @@ if (necesitaMoto) {
 }
 
 
-    const instructorId = instructoresLibres.find(i => i.esPrincipal)?.id || instructoresLibres[0]?.id;
-    const motoAsignadaId = necesitaMoto ? motosLibres[0]?.id : null;
+    // ERR-118: la grilla ya resolvió el recurso con hora/moto efectivas de
+    // D1/D2 (incluido D2 reprogramado). Respetar esa selección evita volver a
+    // elegir al instructor ocupado con la lógica duplicada del handler.
+    const instructorId = bloque.instructorId || instructoresLibres.find(i => i.esPrincipal)?.id || instructoresLibres[0]?.id;
+    const motoAsignadaId = necesitaMoto ? (bloque.motoAsignadaId || motosLibres[0]?.id) : null;
     if (!instructorId || (necesitaMoto && !motoAsignadaId)) {
       showToast('Este bloque acaba de quedarse sin recursos. Por favor, selecciona otro.', 'error');
       return;
