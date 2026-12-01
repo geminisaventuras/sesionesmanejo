@@ -3,6 +3,7 @@ import React, { useRef, useEffect, useMemo, useState, useContext } from 'react';
 import { Bike, Zap, BookOpen, Info, Check, ChevronDown } from 'lucide-react';
 import { useCursoAutomatico } from '../../../hooks/useCursoAutomatico';
 import { resolverTipoMotoCurso } from '../utils/tipoMotoCurso';
+import { familiaCurso } from '../utils/familiaCurso';
 import { cumplePrerequisito } from '../../../constants/cursoSecuencia';
 import { derivarTraeMotoPermitido } from '../../shared/utils/motoHelpers';
 import { etiquetaCortaSede } from '../../shared/utils/sedesHelpers';
@@ -139,8 +140,12 @@ export function Paso2Configuracion({ form, updateForm, cursos, sedes, recargoSin
   // con "Cambiar" para dejar visible la sede y el mapa de movilidad sin scroll extra.
   const sedeRef = useRef(null);
   const mapaRef = useRef(null);
-  const [biciContraida, setBiciContraida] = useState(false);
-  const [motoContraida, setMotoContraida] = useState(false);
+  // Las respuestas ya elegidas (por ejemplo al llegar desde la página pública)
+  // se muestran contraídas por defecto; "Cambiar" las vuelve a expandir.
+  const [biciEditar, setBiciEditar] = useState(false);
+  const [motoEditar, setMotoEditar] = useState(false);
+  const biciContraida = Boolean(form.sabeBicicleta) && !biciEditar;
+  const motoContraida = Boolean(form.tipoMoto) && !motoEditar;
   const desplazarA = (ref) => {
     if (typeof window === 'undefined') return;
     const reducido = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
@@ -155,6 +160,15 @@ export function Paso2Configuracion({ form, updateForm, cursos, sedes, recargoSin
   const cursoSeleccionado = useMemo(
     () => cursos?.find(c => String(c.id) === String(form.cursoId)),
     [cursos, form.cursoId]
+  );
+
+  // Familia fijada por la sesión ya elegida: solo se alterna dentro de ella.
+  const familiaActual = cursoSeleccionado ? familiaCurso(cursoSeleccionado) : null;
+  const opcionesSesion = useMemo(
+    () => (cursos || []).filter(
+      (c) => c.activo !== false && (!familiaActual || familiaCurso(c) === familiaActual)
+    ),
+    [cursos, familiaActual]
   );
 
   // Deriva configuracion inicial desde campos del curso (reemplaza hardcode por tipoCurso)
@@ -372,7 +386,7 @@ export function Paso2Configuracion({ form, updateForm, cursos, sedes, recargoSin
                 </span>
                 <button
                   type="button"
-                  onClick={() => setBiciContraida(false)}
+                  onClick={() => setBiciEditar(true)}
                   className="text-xs font-bold text-blue-700 underline underline-offset-2 px-2 py-1"
                   aria-label="Cambiar respuesta sobre andar en bicicleta"
                 >
@@ -391,7 +405,7 @@ export function Paso2Configuracion({ form, updateForm, cursos, sedes, recargoSin
                         sabeBicicleta: 'Sí',
                         ...(esEquilibrio ? { cursoId: '', cursoSeleccionadoManual: false } : {})
                       });
-                      setBiciContraida(true);
+                      setBiciEditar(false);
                     }}
                     className={`p-4 border-2 rounded-xl transition-colors ${
                       form.sabeBicicleta === 'Sí' ? 'border-blue-600 bg-blue-50' : 'border-gray-200 hover:border-gray-300 bg-white'
@@ -410,7 +424,7 @@ export function Paso2Configuracion({ form, updateForm, cursos, sedes, recargoSin
                         tipoMoto: tipoInicial,
                         ...(cursoEquilibrio ? { cursoId: cursoEquilibrio.id, cursoSeleccionadoManual: false } : {})
                       });
-                      setBiciContraida(true);
+                      setBiciEditar(false);
                     }}
                     className={`p-4 border-2 rounded-xl transition-colors ${
                       form.sabeBicicleta === 'No' ? 'border-blue-600 bg-blue-50' : 'border-gray-200 hover:border-gray-300 bg-white'
@@ -440,7 +454,7 @@ export function Paso2Configuracion({ form, updateForm, cursos, sedes, recargoSin
                   </span>
                   <button
                     type="button"
-                    onClick={() => setMotoContraida(false)}
+                    onClick={() => setMotoEditar(true)}
                     className="text-xs font-bold text-blue-700 underline underline-offset-2 px-2 py-1"
                     aria-label="Cambiar tipo de moto"
                   >
@@ -454,7 +468,7 @@ export function Paso2Configuracion({ form, updateForm, cursos, sedes, recargoSin
                       type="button"
                       onClick={() => {
                         handleTipoMotoChange('Automática');
-                        setMotoContraida(true);
+                        setMotoEditar(false);
                         desplazarA(sedeRef);
                       }}
                       disabled={bloqueaTipoMoto('Automática')}
@@ -469,7 +483,7 @@ export function Paso2Configuracion({ form, updateForm, cursos, sedes, recargoSin
                       type="button"
                       onClick={() => {
                         handleTipoMotoChange('Sincrónica');
-                        setMotoContraida(true);
+                        setMotoEditar(false);
                         desplazarA(sedeRef);
                       }}
                       disabled={bloqueaTipoMoto('Sincrónica')}
@@ -503,21 +517,22 @@ export function Paso2Configuracion({ form, updateForm, cursos, sedes, recargoSin
             ariaLabel="Seleccionar sesión"
             grupos={[{
               titulo: '',
-              opciones: (cursos || []).filter(c => c.activo !== false).map(c => {
+              opciones: opcionesSesion.map(c => {
                 const compat = evaluarCompatibilidad(c, form);
+                // Dentro de la familia de equilibrio se permite alternar entre
+                // sus sesiones aunque las reglas de bici/moto difieran: al
+                // elegir, handleCursoChange reajusta esas respuestas.
+                const mismoEquilibrio = familiaActual === 'equilibrio';
                 return {
                   valor: c.id,
                   etiqueta: c.nombre,
-                  detalle: compat.ok ? '' : compat.razon,
+                  detalle: mismoEquilibrio || compat.ok ? '' : compat.razon,
                   derecha: `$${c.precioBase || 0}`,
-                  deshabilitado: !compat.ok,
+                  deshabilitado: mismoEquilibrio ? false : !compat.ok,
                 };
               }),
             }]}
           />
-          {cursoSeleccionado?.descripcion && (
-            <p className="text-xs text-gray-500 mt-1 ml-1">{cursoSeleccionado.descripcion}</p>
-          )}
         </div>
       )}
 
