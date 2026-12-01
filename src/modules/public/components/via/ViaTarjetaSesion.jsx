@@ -25,6 +25,8 @@ import {
   listaTexto,
   precioCurso,
   precioCursoConSede,
+  precioCursoDesde,
+  preciosCursoVarPorSede,
   textoPlano,
 } from './viaDatos';
 
@@ -36,6 +38,7 @@ export default function ViaTarjetaSesion({
   bloqueado = false,
   prerequisitoLabel = null,
   sede = null,
+  sedes = null,
   onInscribirme,
   onVerDetalle,
   onIrAPacks,
@@ -50,8 +53,11 @@ export default function ViaTarjetaSesion({
   if (!curso) return null;
 
   const base = precioCurso(curso);
-  const precio = precioCursoConSede(curso, sede);
+  const usaLista = Array.isArray(sedes) && sedes.length > 0;
+  // "Desde" muestra el precio más económico entre las sedes, no el de una sede con recargo.
+  const precio = usaLista ? precioCursoDesde(curso, sedes) : precioCursoConSede(curso, sede);
   const recargo = base != null && precio != null ? Math.round((precio - base) * 100) / 100 : 0;
+  const mostrarDesde = usaLista ? preciosCursoVarPorSede(curso, sedes) : recargo > 0;
   const duracion = duracionCurso(curso);
   const dirigidoA = textoPlano(curso.dirigidoA);
   const queAprenderas = listaTexto(curso.queAprenderas);
@@ -106,7 +112,7 @@ export default function ViaTarjetaSesion({
               data-recargo={recargo}
               data-precio-final={precio}
             >
-              {recargo > 0 && (
+              {mostrarDesde && (
                 <span className="mr-1 align-middle text-[9px] font-black uppercase tracking-wider text-slate-500">
                   Desde
                 </span>

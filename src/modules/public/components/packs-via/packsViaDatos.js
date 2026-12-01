@@ -5,6 +5,8 @@
 // - El recargo de sede se suma por sesión (semántica T-103: `recargo × número de sesiones`).
 // - No inventa descuentos, sedes ni teóricos; solo lee `recargosSede`, `cursos` y `teoricosCount`.
 
+import { formatearMonto } from '../via/viaDatos.js';
+
 export const KM_POR_TIPO = Object.freeze({
   equilibrio: 'KM 0',
   basico_auto: 'KM 1',
@@ -45,13 +47,16 @@ export function nombreVisiblePack(pack) {
 
 export function etiquetaCortaPack(pack) {
   if (pack?.cubreRutaCompleta) return 'Ruta Completa · 3 etapas';
-  const etapas = etapasKmDelPack(pack).length;
-  return etapas > 0 ? `Desde Básica · ${etapas} ${etapas === 1 ? 'etapa' : 'etapas'}` : 'Pack de sesiones';
+  const claves = etapasKmDelPack(pack);
+  const etapas = claves.length;
+  if (etapas === 0) return 'Pack de sesiones';
+  const desde = claves.includes('KM 0') ? 'Desde Equilibrio' : 'Desde Básica';
+  return `${desde} · ${etapas} ${etapas === 1 ? 'etapa' : 'etapas'}`;
 }
 
 export function badgePack(pack) {
   if (pack?.cubreRutaCompleta) return 'Ideal desde cero';
-  return 'Ya tienes equilibrio';
+  return perfilDePack(pack) === 'cero' ? 'Incluye Equilibrio' : 'Ya tienes equilibrio';
 }
 
 export function sedesDePacks(packs = []) {
@@ -129,6 +134,56 @@ export function recomendacionPack({ packs = [], experiencia = 'cero', transmisio
     candidatos.find((pack) => perfilDePack(pack) === 'cero') ||
     candidatos[0]
   );
+}
+
+// T-179: mismo recorrido guiado de 2 preguntas. Quien no se siente seguro
+// sobre la moto ve el pack que arranca en Equilibrio; quien se siente seguro ve
+// el pack que continua desde la Basica de su transmision. La decision es del
+// Operador; aqui solo se traduce a la recomendacion existente.
+export function recomendacionPackGuiada({ packs = [], seguroMoto = false, transmision = 'auto' } = {}) {
+  return recomendacionPack({
+    packs,
+    experiencia: seguroMoto === true ? 'equilibrio' : 'cero',
+    transmision,
+  });
+}
+
+export function motivosPack({ pack = null, calculo = null } = {}) {
+  if (!pack) return [];
+  const sesiones = sesionesDelPack(pack).length;
+  const teoricos =
+    Number.isInteger(pack?.teoricosCount) && pack.teoricosCount >= 0
+      ? pack.teoricosCount
+      : Array.isArray(pack?.cursosTeoricosIncluidos)
+        ? pack.cursosTeoricosIncluidos.length
+        : 0;
+
+  const motivos = [];
+  if (sesiones > 0) {
+    motivos.push(
+      `${sesiones} ${sesiones === 1 ? 'sesión práctica' : 'sesiones prácticas'} en una sola inscripción`
+    );
+  }
+  const etapas = etapasKmDelPack(pack);
+  const incluyeEquilibrio = etapas.includes('KM 0');
+  const incluyePractica = etapas.includes('KM 2');
+  motivos.push(
+    incluyeEquilibrio && incluyePractica
+      ? 'Arranca desde Equilibrio y avanza hasta la práctica'
+      : incluyeEquilibrio
+        ? 'Incluye Equilibrio y tu Básica en una sola inscripción'
+        : 'Continúa desde tu Básica y consolida en pista'
+  );
+  if (teoricos > 0) {
+    motivos.push(
+      `${teoricos} ${teoricos === 1 ? 'módulo teórico digital incluido' : 'módulos teóricos digitales incluidos'}`
+    );
+  }
+  const ahorro = Number(calculo?.ahorro);
+  if (Number.isFinite(ahorro) && ahorro > 0) {
+    motivos.push(`Ahorras $${formatearMonto(ahorro)} frente a las sesiones sueltas`);
+  }
+  return motivos;
 }
 
 export function transmisionesDisponibles(packs = []) {

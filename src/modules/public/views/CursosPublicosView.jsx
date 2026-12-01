@@ -1,6 +1,6 @@
-// @build: 2026-11-24 | id: F-02-VIA-REDISENO | desc: Página pública de cursos (/sesiones) replicando el diseño "La Vía" con datos reales.
-import { useContext, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+// @build: 2026-11-30 | id: F-02-GUIA-SESIONES | desc: /sesiones como recorrido guiado por pasos con datos reales y catálogo detrás de "Ver todas" (T-179).
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../../firebase';
 import { CURSO_SECUENCIA } from '../../../constants/cursoSecuencia';
@@ -13,20 +13,23 @@ import { recargosSedeDePack } from '../../inscripcion/utils/packPublico';
 import { etiquetaCortaSede, nombreSedeCanonico } from '../../shared/utils/sedesHelpers';
 import { crearFlowId } from '../../inscripcion/hooks/useInscripcionState';
 import { AppContext } from '../../../context/AppContextValue';
-import ViaNavegacion from '../components/via/ViaNavegacion';
-import ViaHero from '../components/via/ViaHero';
-import ViaCarretera from '../components/via/ViaCarretera';
-import ViaPack from '../components/via/ViaPack';
-import { ViaBarraInferior, ViaContacto, ViaMiedos, ViaSedes, ViaSelectorSede } from '../components/via/ViaExtras';
 import { ViaModalAvisoBasico, ViaModalDetalle } from '../components/via/ViaModales';
 import {
   esBasico,
+  motivosRecomendacion,
   prerequisitoLabel,
-  precioCursoConSede,
-  recomendacionPara,
-  scrollASeccion,
+  recomendacionGuiada,
   transmisionDePack,
 } from '../components/via/viaDatos';
+import { GuiaPieNavegacion, GuiaProgreso } from '../components/guia/GuiaProgreso';
+import GuiaOrientacion from '../components/guia/GuiaOrientacion';
+import {
+  GuiaCatalogoSesiones,
+  GuiaDetalleSesion,
+  GuiaEntradaSesiones,
+  GuiaRecomendacionSesion,
+  GuiaSedeTotalSesion,
+} from '../components/guia/GuiaSesiones';
 
 const APP_ID = 'motoescuela-pro-v1';
 
@@ -38,17 +41,14 @@ const capitalizar = (texto) => {
 function CargandoRuta() {
   return (
     <main
-      id="ruta-contenido"
+      id="guia-contenido"
       tabIndex={-1}
-      className="mx-auto w-full max-w-3xl animate-pulse space-y-5 px-4 pb-16 pt-[112px] sm:px-6"
+      className="mx-auto w-full max-w-3xl animate-pulse space-y-5 px-4 pb-16 pt-6 sm:px-6"
     >
-      <h1 className="sr-only">Cargando ruta de sesiones</h1>
-      <div className="h-52 w-full rounded-3xl bg-slate-200" />
-      <div className="h-44 w-full rounded-3xl bg-slate-200" />
-      <div className="space-y-4 pl-12">
-        <div className="h-56 w-full rounded-3xl bg-slate-200" />
-        <div className="h-56 w-full rounded-3xl bg-slate-200" />
-      </div>
+      <h1 className="sr-only">Cargando sesiones</h1>
+      <div className="h-64 w-full rounded-3xl bg-slate-200" />
+      <div className="h-24 w-full rounded-2xl bg-slate-200" />
+      <div className="h-24 w-full rounded-2xl bg-slate-200" />
     </main>
   );
 }
@@ -56,15 +56,15 @@ function CargandoRuta() {
 function ErrorRuta({ mensaje, onReintentar }) {
   return (
     <main
-      id="ruta-contenido"
+      id="guia-contenido"
       tabIndex={-1}
-      className="mx-auto w-full max-w-3xl px-4 pb-16 pt-[112px] sm:px-6"
+      className="mx-auto w-full max-w-3xl px-4 pb-16 pt-6 sm:px-6"
     >
       <div role="alert" className="rounded-3xl border border-red-200 bg-white p-6 shadow-sm">
         <div className="flex items-start gap-3">
           <AlertCircle size={24} aria-hidden="true" className="mt-0.5 shrink-0 text-red-600" />
           <div>
-            <h1 className="text-xl font-black text-slate-900">No pudimos cargar tu ruta</h1>
+            <h1 className="text-xl font-black text-slate-900">No pudimos cargar las sesiones</h1>
             <p className="mt-1 break-words text-sm leading-relaxed text-slate-600">{mensaje}</p>
           </div>
         </div>
@@ -83,6 +83,8 @@ function ErrorRuta({ mensaje, onReintentar }) {
 
 export default function CursosPublicosView() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const deepLinkAplicado = useRef(null);
   const ctx = useContext(AppContext);
   const [cursos, setCursos] = useState([]);
   const [packs, setPacks] = useState([]);
@@ -95,11 +97,12 @@ export default function CursosPublicosView() {
   const [errorPacks, setErrorPacks] = useState(null);
   const [reintento, setReintento] = useState(0);
 
-  const [experiencia, setExperiencia] = useState('cero');
-  const [tipoMoto, setTipoMoto] = useState('auto');
+  const [paso, setPaso] = useState('entrada');
+  const [seguroMoto, setSeguroMoto] = useState(null);
+  const [tipoMoto, setTipoMoto] = useState(null);
+  const [bicicleta, setBicicleta] = useState(null);
+  const [cursoGuia, setCursoGuia] = useState(null);
   const [sedeActivaId, setSedeActivaId] = useState(null);
-  const [activa, setActiva] = useState('equilibrio');
-  const [enPacks, setEnPacks] = useState(false);
 
   useEffect(() => {
     const cursosRef = collection(db, 'artifacts', APP_ID, 'public', 'data', 'cursos');
@@ -193,8 +196,6 @@ export default function CursosPublicosView() {
     return Object.entries(sedes)
       .map(([clave, valor]) => {
         if (!valor || typeof valor !== 'object') return null;
-        // La proyección pública puede incluir metadatos; solo se pinta una sede
-        // con nombre o id real.
         if (!valor.nombre && valor.id == null) return null;
         const id = valor.id == null ? clave : valor.id;
         const sede = { ...valor, id };
@@ -248,9 +249,15 @@ export default function CursosPublicosView() {
   }, [etapas.basicas]);
 
   useEffect(() => {
-    if (tiposBasicos.length > 0 && !tiposBasicos.includes(tipoMoto)) {
-      setTipoMoto(tiposBasicos[0]);
+    if (tiposBasicos.length === 0) {
+      if (tipoMoto) setTipoMoto(null);
+      return;
     }
+    if (tiposBasicos.length === 1) {
+      if (tipoMoto !== tiposBasicos[0]) setTipoMoto(tiposBasicos[0]);
+      return;
+    }
+    if (tipoMoto && !tiposBasicos.includes(tipoMoto)) setTipoMoto(null);
   }, [tiposBasicos, tipoMoto]);
 
   const preciosPacks = useMemo(() => {
@@ -277,67 +284,138 @@ export default function CursosPublicosView() {
   );
 
   const recomendacion = useMemo(
-    () => recomendacionPara({ experiencia, tipoMoto, etapas, cursos }),
-    [experiencia, tipoMoto, etapas, cursos]
+    () =>
+      recomendacionGuiada({
+        seguroMoto: seguroMoto === true,
+        tipoMoto: tipoMoto || 'auto',
+        bicicleta,
+        etapas,
+        cursosExtra: ruta.cursosExtra,
+      }),
+    [seguroMoto, tipoMoto, bicicleta, etapas, ruta.cursosExtra]
   );
 
+  const cursoActual = cursoGuia || recomendacion.curso || null;
+
+  const motivos = useMemo(
+    () =>
+      motivosRecomendacion({
+        seguroMoto: seguroMoto === true,
+        bicicleta,
+        curso: cursoActual,
+      }),
+    [seguroMoto, bicicleta, cursoActual]
+  );
+
+  const packSugerido = useMemo(() => {
+    const buscada = tipoMoto || 'auto';
+    return packsVia.find((item) => transmisionDePack(item.pack) === buscada) || packsVia[0] || null;
+  }, [packsVia, tipoMoto]);
+
   const ahorroPack = useMemo(() => {
-    const candidato =
-      packsVia.find((item) => transmisionDePack(item.pack) === tipoMoto) ||
-      packsVia[0] ||
-      null;
-    const ahorro = Number(candidato?.precio?.ahorro);
-    return candidato?.precio?.estado === 'disponible' && Number.isFinite(ahorro) && ahorro > 0
+    const ahorro = Number(packSugerido?.precio?.ahorro);
+    return packSugerido?.precio?.estado === 'disponible' && Number.isFinite(ahorro) && ahorro > 0
       ? ahorro
       : null;
-  }, [packsVia, tipoMoto]);
+  }, [packSugerido]);
 
   const sedeActual = useMemo(
     () => sedesLista.find((sede) => sede.id === sedeActivaId) || sedesLista[0] || null,
     [sedesLista, sedeActivaId]
   );
 
+  // Deep link desde /packs ("Ver la sesión de 2 días"): abre el detalle real
+  // del curso pedido en lugar de reiniciar la guía en orientación/entrada.
   useEffect(() => {
-    if (loading || errorCursos) return undefined;
-    if (typeof window === 'undefined' || typeof window.IntersectionObserver !== 'function') {
-      return undefined;
+    const state = location.state;
+    if (!state || state.abrirDetalle !== true || state.cursoId == null) return;
+    if (deepLinkAplicado.current === location.key) return;
+    const objetivo = (cursos || []).find((c) => String(c.id) === String(state.cursoId));
+    if (!objetivo) return;
+    deepLinkAplicado.current = location.key;
+    setCursoGuia(objetivo);
+    setPaso('detalle');
+  }, [cursos, location.key, location.state]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [paso]);
+
+  const volver = () => {
+    if (paso === 'entrada') {
+      navigate('/');
+      return;
     }
+    if (paso === 'orientacion') {
+      setPaso('entrada');
+      return;
+    }
+    if (paso === 'recomendacion') {
+      setPaso('orientacion');
+      return;
+    }
+    if (paso === 'detalle') {
+      setPaso('recomendacion');
+      return;
+    }
+    if (paso === 'sede') {
+      setPaso('detalle');
+      return;
+    }
+    setPaso('entrada');
+  };
 
-    const objetivos = [
-      document.getElementById('ruta-etapa-equilibrio'),
-      document.getElementById('ruta-etapa-basicas'),
-      document.getElementById('ruta-etapa-practica'),
-      document.getElementById('ruta-packs'),
-    ].filter(Boolean);
+  const elegirSeguro = (valor) => {
+    setSeguroMoto(valor);
+    setBicicleta(null);
+    setCursoGuia(null);
+    if (valor === true) {
+      setTipoMoto((prev) => (prev && tiposBasicos.includes(prev) ? prev : tiposBasicos[0] || null));
+    } else {
+      setTipoMoto(null);
+    }
+  };
 
-    if (objetivos.length === 0) return undefined;
+  const elegirTipo = (valor) => {
+    setTipoMoto(valor);
+    setCursoGuia(null);
+  };
 
-    const observador = new IntersectionObserver(
-      (entradas) => {
-        entradas.forEach((entrada) => {
-          if (!entrada.isIntersecting) return;
-          const clave = entrada.target.getAttribute('data-etapa-clave');
-          if (clave === 'packs') {
-            setEnPacks(true);
-          } else if (clave) {
-            setEnPacks(false);
-            setActiva(clave);
-          }
-        });
-      },
-      { rootMargin: '-34% 0px -50% 0px', threshold: 0 }
-    );
+  const elegirBicicleta = (valor) => {
+    setBicicleta(valor);
+    setCursoGuia(null);
+  };
 
-    objetivos.forEach((el) => observador.observe(el));
-    return () => observador.disconnect();
-  }, [loading, errorCursos]);
+  const volverPregunta = () => {
+    setSeguroMoto(null);
+    setBicicleta(null);
+    setTipoMoto(tiposBasicos.length === 1 ? tiposBasicos[0] : null);
+    setCursoGuia(null);
+  };
+
+  const puedeAvanzarOrientacion =
+    (seguroMoto === false && bicicleta != null) ||
+    (seguroMoto === true && (tiposBasicos.length === 0 || Boolean(tipoMoto)));
+
+  const avanzarDesdeOrientacion = () => {
+    if (!puedeAvanzarOrientacion) return;
+    setCursoGuia(recomendacion.curso || null);
+    setPaso('recomendacion');
+  };
+
+  const reiniciarGuia = () => {
+    setSeguroMoto(null);
+    setBicicleta(null);
+    setTipoMoto(tiposBasicos.length === 1 ? tiposBasicos[0] : null);
+    setCursoGuia(null);
+    setPaso('orientacion');
+  };
 
   const handleInscribirme = (cursoId) => {
     if (cursoId == null) return;
     const curso = (cursos || []).find((c) => String(c.id) === String(cursoId));
     const tienePrereq = Array.isArray(curso?.prerequisitos) && curso.prerequisitos.length > 0;
 
-    // A2.2-bis: aviso para básicos con prereq de Equilibrio
     if (esBasico(curso) && tienePrereq) {
       setAvisoBasico(curso);
       return;
@@ -371,6 +449,19 @@ export default function CursosPublicosView() {
     });
   };
 
+  const inscribirDesdeGuia = () => {
+    if (!cursoActual?.id) return;
+    navigate('/inscripcion', {
+      state: {
+        cursoId: cursoActual.id,
+        sedeId: sedeActual?.id ?? null,
+        origen: 'publico',
+        cursoSugerido: true,
+        entryToken: crearFlowId(),
+      },
+    });
+  };
+
   const reintentar = () => {
     setErrorCursos(null);
     setErrorPacks(null);
@@ -384,41 +475,21 @@ export default function CursosPublicosView() {
     return tienePrereq && !esBasico(curso);
   };
 
-  const saltarA = (clave) => {
-    if (clave === 'packs') {
-      setEnPacks(true);
-      scrollASeccion('ruta-packs');
-      return;
-    }
-    setEnPacks(false);
-    setActiva(clave);
-    scrollASeccion(`ruta-etapa-${clave}`);
-  };
-
   const whatsappNumero = contacto?.whatsapp ? String(contacto.whatsapp).replace(/\D/g, '') : null;
   const whatsappHref = whatsappNumero
     ? `https://wa.me/${whatsappNumero}?text=${encodeURIComponent(
         `Hola Moto App, quiero información para reservar ${
-          recomendacion?.curso?.nombre || 'una sesión'
+          cursoActual?.nombre || 'una sesión'
         }${sedeActual?.nombreMostrado ? ` en ${sedeActual.nombreMostrado}` : ''}.`
       )}`
     : null;
 
-  const itemBarra = recomendacion?.curso
-    ? {
-        etiqueta: 'Tu inicio recomendado',
-        nombre: recomendacion.curso.nombre,
-        precio: precioCursoConSede(recomendacion.curso, sedeActual),
-        onAccion: () => handleInscribirme(recomendacion.curso.id),
-      }
-    : null;
-
   const skipLink = (
     <a
-      href="#ruta-contenido"
+      href="#guia-contenido"
       className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:text-sm focus:font-bold focus:text-blue-700 focus:shadow-lg"
     >
-      Saltar a la ruta
+      Saltar al contenido
     </a>
   );
 
@@ -428,39 +499,46 @@ export default function CursosPublicosView() {
         from { opacity: 0; transform: translateY(6px); }
         to { opacity: 1; transform: translateY(0); }
       }
-      @keyframes viaDash {
-        from { background-position-y: 0; }
-        to { background-position-y: -36px; }
-      }
       .via-fade-in { animation: viaFadeIn 0.24s ease-out both; }
-      .via-ancla { scroll-margin-top: 7rem; }
-      .via-asfalto-dash {
-        background-image: repeating-linear-gradient(
-          to bottom,
-          rgba(248, 250, 252, 0.95) 0px,
-          rgba(248, 250, 252, 0.95) 16px,
-          transparent 16px,
-          transparent 36px
-        );
-        background-size: 100% 36px;
-        background-repeat: repeat-y;
-        animation: viaDash 1.1s linear infinite;
-      }
-      /* ERR-074: el trazo sube (la moto avanza) y es la unica senal de avance
-         de la ruta; con movimiento reducido se ralentiza en vez de congelarse. */
       @media (prefers-reduced-motion: reduce) {
         .via-fade-in { animation: none; }
-        .via-asfalto-dash { animation-duration: 2.6s; }
       }
     `}</style>
   );
+
+  const primario =
+    paso === 'orientacion'
+      ? {
+          label: 'Ver mi recomendación',
+          onPrimary: avanzarDesdeOrientacion,
+          primaryDisabled: !puedeAvanzarOrientacion,
+        }
+      : paso === 'recomendacion'
+        ? {
+            label: 'Ver qué se practica',
+            onPrimary: () => setPaso('detalle'),
+            primaryDisabled: !cursoActual?.id,
+          }
+        : paso === 'detalle'
+          ? {
+              label: 'Elegir sede y ver total',
+              onPrimary: () => setPaso('sede'),
+              primaryDisabled: !cursoActual?.id,
+            }
+          : paso === 'sede'
+            ? {
+                label: 'Continuar a inscripción',
+                onPrimary: inscribirDesdeGuia,
+                primaryDisabled: !cursoActual?.id || !sedeActual,
+              }
+            : { label: 'Continuar', onPrimary: () => {}, primaryDisabled: true };
 
   if (errorCursos) {
     return (
       <div className="min-h-screen bg-[#F8FAFC]">
         {estilosVia}
         {skipLink}
-        <ViaNavegacion onVolver={() => navigate('/')} mostrarEtapas={false} />
+        <GuiaProgreso paso="entrada" onVolver={() => navigate('/')} mostrarAccion={false} />
         <ErrorRuta mensaje={errorCursos} onReintentar={reintentar} />
         <LegalFooter />
       </div>
@@ -472,110 +550,141 @@ export default function CursosPublicosView() {
       <div className="min-h-screen bg-[#F8FAFC]">
         {estilosVia}
         {skipLink}
-        <ViaNavegacion onVolver={() => navigate('/')} mostrarEtapas={false} />
+        <GuiaProgreso paso="entrada" onVolver={() => navigate('/')} mostrarAccion={false} />
         <CargandoRuta />
         <LegalFooter />
       </div>
     );
   }
 
-  const pendientePacks = errorPacks && packsVia.length === 0 ? errorPacks : null;
+  const errorPacksVisible = errorPacks && packsVia.length === 0 ? errorPacks : null;
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-[#F8FAFC] font-sans text-slate-900 antialiased">
       {estilosVia}
       {skipLink}
 
-      <ViaNavegacion
-        activa={activa}
-        enPacks={enPacks}
-        sedeActual={sedeActual}
-        onVolver={() => navigate('/')}
-        onCambiarSede={() =>
-          scrollASeccion(sedesLista.length > 0 ? 'via-sede-selector' : 'via-sedes')
-        }
-        onSaltar={saltarA}
+      <GuiaProgreso
+        paso={paso}
+        onVolver={volver}
+        onVerTodas={() => setPaso('catalogo')}
+        mostrarAccion={paso !== 'catalogo'}
+        subtitulo="Sesiones 1 a 1"
+        textoVerTodas="Ver todas"
       />
 
-      <main id="ruta-contenido" tabIndex={-1} className="pb-10 pt-[104px] sm:pt-[108px]">
-        <ViaSelectorSede
-          sedes={sedesLista}
-          activaId={sedeActual?.id}
-          onSeleccionar={setSedeActivaId}
-        />
+      <main
+        id="guia-contenido"
+        tabIndex={-1}
+        className={paso === 'entrada' || paso === 'catalogo' ? 'pb-8' : 'pb-28'}
+      >
+        {paso === 'entrada' && (
+          <GuiaEntradaSesiones
+            sedes={sedesLista}
+            onElegir={() => {
+              setCursoGuia(null);
+              setPaso('orientacion');
+            }}
+            onCatalogo={() => setPaso('catalogo')}
+          />
+        )}
 
-        <ViaHero
-          experiencia={experiencia}
-          setExperiencia={setExperiencia}
-          tipoMoto={tipoMoto}
-          setTipoMoto={setTipoMoto}
-          tiposBasicos={tiposBasicos}
-          recomendacion={recomendacion}
-          ahorroPack={ahorroPack}
-          sede={sedeActual}
-          onIrARecomendada={
-            recomendacion.curso && ['equilibrio', 'basicas', 'practica'].includes(recomendacion.clave)
-              ? () => saltarA(recomendacion.clave)
-              : undefined
-          }
-          onVerPack={() => saltarA('packs')}
-        />
+        {paso === 'orientacion' && (
+          <GuiaOrientacion
+            seguroMoto={seguroMoto}
+            tipoMoto={tipoMoto}
+            bicicleta={bicicleta}
+            tiposDisponibles={tiposBasicos}
+            onSeguro={elegirSeguro}
+            onTipo={elegirTipo}
+            onBicicleta={elegirBicicleta}
+            onVolverPregunta={volverPregunta}
+            variante="sesion"
+          />
+        )}
 
-        <ViaCarretera
-          etapas={etapas}
-          extras={ruta.cursosExtra}
-          tiposBasicos={tiposBasicos}
-          tipoMoto={tipoMoto}
-          setTipoMoto={setTipoMoto}
-          recomendacionClave={recomendacion.clave}
-          prerequisitoDe={prerequisitoDe}
-          estaBloqueado={estaBloqueado}
-          activa={activa}
-          sede={sedeActual}
-          onInscribirme={handleInscribirme}
-          onVerDetalle={setCursoDetalle}
-          onIrAPacks={() => saltarA('packs')}
-        />
+        {paso === 'recomendacion' && (
+          <GuiaRecomendacionSesion
+            curso={cursoActual}
+            sede={sedeActual}
+            sedes={sedesLista}
+            motivos={motivos}
+            ahorroPack={recomendacion.variante === 'avanzada' ? null : ahorroPack}
+            packNombre={packSugerido?.pack?.nombre || null}
+            onCatalogo={() => setPaso('catalogo')}
+            onReset={reiniciarGuia}
+            onVerPack={() =>
+              navigate('/packs', {
+                state: {
+                  packId: packSugerido?.pack?.id ?? null,
+                  abrirDetalle: Boolean(packSugerido?.pack?.id),
+                },
+              })
+            }
+          />
+        )}
 
-        <ViaMiedos />
+        {paso === 'detalle' && (
+          <GuiaDetalleSesion
+            curso={cursoActual}
+            sede={sedeActual}
+            sedes={sedesLista}
+            prerequisitoLabel={cursoActual ? prerequisitoDe(cursoActual) : null}
+            bloqueado={cursoActual ? estaBloqueado(cursoActual) : false}
+          />
+        )}
 
-        <ViaPack
-          packs={packsVia}
-          tipoMoto={tipoMoto}
-          onChangeTipoMoto={setTipoMoto}
-          onVerPack={() => navigate('/packs')}
-          errorPacks={pendientePacks}
-          onReintentarPacks={reintentar}
-        />
+        {paso === 'sede' && (
+          <GuiaSedeTotalSesion
+            curso={cursoActual}
+            sedes={sedesLista}
+            sedeId={sedeActual?.id}
+            onSede={setSedeActivaId}
+            whatsappHref={whatsappHref}
+          />
+        )}
 
-        <ViaSedes
-          sedes={sedesLista}
-          activaId={sedeActual?.id}
-          onSeleccionar={setSedeActivaId}
-          whatsappHref={whatsappHref}
-        />
+        {paso === 'catalogo' && (
+          <GuiaCatalogoSesiones
+            ruta={ruta}
+            sede={sedeActual}
+            sedes={sedesLista}
+            packsVia={packsVia}
+            errorPacks={errorPacksVisible}
+            onReintentarPacks={reintentar}
+            onVolverGuia={() => setPaso('entrada')}
+            prerequisitoDe={prerequisitoDe}
+            estaBloqueado={estaBloqueado}
+            onInscribirme={handleInscribirme}
+            onVerDetalle={setCursoDetalle}
+            onIrAPacks={() => navigate('/packs')}
+          />
+        )}
 
-        <ViaContacto contacto={contacto} whatsappHref={whatsappHref} />
-
-        <div className="pb-24">
+        <div className="mx-auto w-full max-w-3xl px-4 pb-4 pt-4 sm:px-6">
           <LegalFooter />
         </div>
       </main>
 
-      <ViaBarraInferior
-        item={itemBarra}
-        whatsappHref={whatsappHref}
-        visible={!cursoDetalle && !avisoBasico}
-      />
+      {paso !== 'entrada' && paso !== 'catalogo' && (
+        <GuiaPieNavegacion
+          onBack={volver}
+          primaryLabel={primario.label}
+          onPrimary={primario.onPrimary}
+          primaryDisabled={primario.primaryDisabled}
+          nota={paso === 'sede' ? 'La inscripción confirma cupo y precio final.' : null}
+        />
+      )}
 
       <ViaModalDetalle
         curso={cursoDetalle}
         sede={sedeActual}
+        sedes={sedesLista}
         prerequisitoLabel={cursoDetalle ? prerequisitoDe(cursoDetalle) : null}
         bloqueado={cursoDetalle ? estaBloqueado(cursoDetalle) : false}
         onClose={() => setCursoDetalle(null)}
         onInscribirme={handleInscribirme}
-        onIrAPacks={() => saltarA('packs')}
+        onIrAPacks={() => navigate('/packs')}
       />
 
       <ViaModalAvisoBasico

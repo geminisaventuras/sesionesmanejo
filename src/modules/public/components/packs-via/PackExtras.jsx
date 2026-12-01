@@ -163,7 +163,7 @@ export function PackComparador({ pack, calculo, bloqueado = false, onReservar, o
               </li>
               <li className="flex items-start gap-1.5">
                 <X size={13} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
-                <span>Teóricos según cada curso</span>
+                <span>Teóricos según cada sesión</span>
               </li>
               <li className="flex items-start gap-1.5">
                 <Check size={13} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
@@ -255,7 +255,7 @@ const FAQ_PACKS = [
     id: 'f3',
     pregunta: '¿Necesito moto o casco propio?',
     respuesta:
-      'Las sesiones base incluyen moto liviana y casco homologado. Si un curso indica otra condición, se muestra en el detalle de la sesión.',
+      'Las sesiones base incluyen moto liviana y casco homologado. Si una sesión indica otra condición, se muestra en su detalle.',
   },
   {
     id: 'f4',

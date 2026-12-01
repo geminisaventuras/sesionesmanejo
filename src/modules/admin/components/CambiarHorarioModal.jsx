@@ -1,5 +1,5 @@
 // @build: 2026-09-28.20-45-00 | id: REPOSICION-D2 | backup: CambiarHorarioModal.jsx.backup-20260928-202258 | desc: Modal con modo "Cambiar todo" y modo "Reponer D2" (post-inicio)
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { Calendar, Clock, AlertTriangle, X, Repeat } from 'lucide-react';
 import { obtenerLocksActivos } from '../utils/reservaHorarioHelpers';
 import { detectarConflictosReprogramacion, mensajeConflictoReprogramacion } from '../utils/reprogramacionConflictos';
@@ -8,6 +8,12 @@ import { useBloqueosAdmin } from '../../../hooks/useBloqueosAdmin';
 import { useBloqueosProveedor } from '../../../hooks/useBloqueosProveedor';
 import { afectaFechaAdmin, afectaHorarioAdmin, afectaProveedor } from '../../shared/utils/bloqueosHelpers';
 import { etiquetaMoto } from '../../shared/utils/motosHelpers';
+import { analizarFechaReprogramacion, LIMITE_BUSQUEDA_DIAS, sumarDias } from '../utils/disponibilidadReprogramacion';
+import { buscarProximaDisponibilidadFresca } from '../services/DisponibilidadReprogramacionService';
+
+const formatearFechaCorta = (iso) => (
+  typeof iso === 'string' ? iso.split('-').reverse().join('/') : ''
+);
 export default function CambiarHorarioModal({
   reserva,
   ctx,
@@ -32,7 +38,11 @@ export default function CambiarHorarioModal({
 
   // Modo cambio_total (comportamiento actual)
   const [nuevaFecha, setNuevaFecha] = useState(reserva.fecha || '');
-  const [nuevoHoraId, setNuevoHoraId] = useState('');
+  // FT-097: se precarga el bloque original para que "Próxima pareja" quede
+  // activo sin obligar a elegir la hora de nuevo.
+  const [nuevoHoraId, setNuevoHoraId] = useState(reserva.horaId || '');
+  // FT-097: D2 editable. Vacío = automático D1 + 1 (comportamiento actual).
+  const [nuevaFecha2Manual, setNuevaFecha2Manual] = useState('');
 
   // Modo reponer_d2 (nuevo)
   const [nuevaFecha2, setNuevaFecha2] = useState('');
@@ -46,6 +56,8 @@ export default function CambiarHorarioModal({
   const [advertencias, setAdvertencias] = useState([]);
   const [conflictos, setConflictos] = useState([]);
   const [validando, setValidando] = useState(false);
+  const [buscandoDisponibilidad, setBuscandoDisponibilidad] = useState(false);
+  const [sugerenciaDisponibilidad, setSugerenciaDisponibilidad] = useState(null);
 
   // ── Fecha2 automática para modo cambio_total ────────────────
   const nuevaFecha2Calculada = useMemo(() => {
@@ -55,19 +67,62 @@ export default function CambiarHorarioModal({
     return fechaObj.toISOString().split('T')[0];
   }, [nuevaFecha, esCursoDosDias, modo]);
 
+  // FT-097: D2 efectiva = manual si existe; si no, D1 + 1. Sin edición manual,
+  // el comportamiento es idéntico al actual.
+  const nuevaFecha2Efectiva = modo === 'cambio_total'
+    ? (nuevaFecha2Manual || nuevaFecha2Calculada)
+    : null;
+
   // SSOT-BLOQUEOS: carga bloqueos admin + proveedor para las 2 fechas del curso.
   // Modo cambio_total: valida nuevaFecha + nuevaFecha2Calculada.
   // Modo reponer_d2: valida solo nuevaFecha2.
   const { bloqueos: bloqueosAdmin } = useBloqueosAdmin(true);
   const bloqueosProvF1 = useBloqueosProveedor(nuevaFecha);
-  const bloqueosProvF2 = useBloqueosProveedor(nuevaFecha2Calculada || nuevaFecha2);
+  const bloqueosProvF2 = useBloqueosProveedor(nuevaFecha2Efectiva || nuevaFecha2);
 
   const fechaEfectiva1 = modo === 'reponer_d2' ? nuevaFecha2 : nuevaFecha;
-  const fechaEfectiva2 = modo === 'reponer_d2' ? null : nuevaFecha2Calculada;
+  const fechaEfectiva2 = modo === 'reponer_d2' ? null : nuevaFecha2Efectiva;
 
   // Los bloqueos "Todas mis motos" del proveedor solo aplican a sus motos.
   const obtenerProveedorMoto = (motoId) =>
     (motos || []).find(m => String(m.id) === String(motoId))?.proveedorId;
+
+  const horaLabel = useMemo(
+    () => (horarios || []).find(h => String(h.id) === String(nuevoHoraId))?.label || '',
+    [horarios, nuevoHoraId]
+  );
+
+  const motoEfectiva = reserva.traeMoto === 'Sí' ? null : (reserva.motoAsignadaId || null);
+  const motoProveedorId = obtenerProveedorMoto(motoEfectiva);
+
+  const bloqueosProveedor = useMemo(() => {
+    const mapa = new Map();
+    [...(bloqueosProvF1 || []), ...(bloqueosProvF2 || [])].forEach((bloqueo) => {
+      mapa.set(bloqueo.id || `${bloqueo.motoId}|${bloqueo.fecha}|${bloqueo.horaInicio}`, bloqueo);
+    });
+    return [...mapa.values()];
+  }, [bloqueosProvF1, bloqueosProvF2]);
+
+  // FT-097: causas concretas por fecha para el panel informativo del modal.
+  const causasDisponibilidad = useMemo(() => {
+    if (modo !== 'cambio_total' || !nuevoHoraId) return [];
+    const base = {
+      horaId: nuevoHoraId,
+      horaLabel,
+      reserva,
+      motoId: motoEfectiva,
+      motoProveedorId,
+      ocupacionConfirmada,
+      bloqueosAdmin,
+      bloqueosProveedor,
+      hoy,
+      excluirReservaId: reserva.id
+    };
+    const fechas = esCursoDosDias
+      ? [nuevaFecha, nuevaFecha2Efectiva].filter(Boolean)
+      : [nuevaFecha].filter(Boolean);
+    return fechas.flatMap((fecha) => analizarFechaReprogramacion({ ...base, fecha }).causas);
+  }, [modo, nuevoHoraId, horaLabel, reserva, motoEfectiva, motoProveedorId, ocupacionConfirmada, bloqueosAdmin, bloqueosProveedor, hoy, esCursoDosDias, nuevaFecha, nuevaFecha2Efectiva]);
 
   // ── Horarios disponibles para la fecha según el modo ────────
   const horariosDisponibles = useMemo(() => {
@@ -129,6 +184,19 @@ export default function CambiarHorarioModal({
     });
   }, [nuevaFecha, nuevaFecha2, modo, horarios, ocupacionConfirmada, reserva.id, reserva.sedeId, motoReposicionId, reserva.motoAsignadaId, bloqueosAdmin, bloqueosProvF1, bloqueosProvF2, fechaEfectiva1, fechaEfectiva2, motos]);
 
+  // FT-097: si el bloque original deja de estar disponible al cambiar la fecha,
+  // se limpia para no arrastrar un horario inválido. Si aún no hay horarios
+  // cargados (fecha pasada o datos en vuelo), se conserva la precarga.
+  useEffect(() => {
+    if (!nuevoHoraId) return;
+    // No limpiar la precarga mientras D1 siga siendo la fecha histórica.
+    if (nuevaFecha && nuevaFecha < hoy) return;
+    const disponibles = horariosDisponibles || [];
+    if (disponibles.length === 0) return;
+    const sigueDisponible = disponibles.some(h => String(h.id) === String(nuevoHoraId));
+    if (!sigueDisponible) setNuevoHoraId('');
+  }, [nuevoHoraId, horariosDisponibles, nuevaFecha, hoy]);
+
   // ── Validaciones al seleccionar ─────────────────────────────
   const validarSeleccion = useCallback(async (override = {}) => {
     const fechaValidar = modo === 'reponer_d2' ? nuevaFecha2 : nuevaFecha;
@@ -183,7 +251,7 @@ export default function CambiarHorarioModal({
     // total se evalúan D1 y D2. Se excluye la propia reserva y las canceladas.
     const fechasValidar = modo === 'reponer_d2'
       ? [nuevaFecha2].filter(Boolean)
-      : [nuevaFecha, nuevaFecha2Calculada].filter(Boolean);
+      : [nuevaFecha, nuevaFecha2Efectiva].filter(Boolean);
     const motoValidar = reserva.traeMoto === 'Sí'
       ? null
       : (modo === 'reponer_d2'
@@ -203,7 +271,7 @@ export default function CambiarHorarioModal({
     setConflictos(resultadoConflictos.conflictos);
     setAdvertencias(advertenciasTemp);
     setValidando(false);
-  }, [nuevaFecha, nuevaFecha2, nuevaFecha2Calculada, modo, horaIdReposicion, nuevoHoraId, motoReposicionId, reserva, ocupacionConfirmada, horarios, bloqueosAdmin, bloqueosProvF1, bloqueosProvF2, fechaEfectiva1, fechaEfectiva2, motos]);
+  }, [nuevaFecha, nuevaFecha2, nuevaFecha2Efectiva, modo, horaIdReposicion, nuevoHoraId, motoReposicionId, reserva, ocupacionConfirmada, horarios, bloqueosAdmin, bloqueosProvF1, bloqueosProvF2, fechaEfectiva1, fechaEfectiva2, motos]);
 
   // ── Guardia de cancelada ─────────────────────────────────────
   // Una reserva cancelada no puede reprogramarse: no se escribe reserva,
@@ -213,6 +281,19 @@ export default function CambiarHorarioModal({
   // ── Confirmar ────────────────────────────────────────────────
   const handleConfirmar = () => {
     if (reservaCancelada) return;
+
+    // FT-097: en cursos de 2 días, D2 debe existir y ser posterior a D1.
+    // Sin edición manual sigue siendo D1 + 1 (comportamiento actual).
+    if (modo === 'cambio_total' && esCursoDosDias) {
+      if (!nuevaFecha2Efectiva || nuevaFecha2Efectiva <= nuevaFecha) {
+        setAdvertencias([{
+          tipo: 'fecha_d2',
+          mensaje: 'El Día 2 debe ser una fecha posterior al Día 1.'
+        }]);
+        return;
+      }
+    }
+
     // SSOT-BLOQUEOS: freno táctico. Si el usuario seleccionó un horario bloqueado
     // (por race condition o porque no revalidó), no dejamos confirmar.
     const horaFinal = modo === 'reponer_d2' ? horaIdReposicion : nuevoHoraId;
@@ -250,7 +331,7 @@ export default function CambiarHorarioModal({
     // intento bloqueado. No existe override silencioso.
     const fechasFinal = modo === 'reponer_d2'
       ? [nuevaFecha2].filter(Boolean)
-      : [nuevaFecha, nuevaFecha2Calculada].filter(Boolean);
+      : [nuevaFecha, nuevaFecha2Efectiva].filter(Boolean);
     const conflictoFinal = detectarConflictosReprogramacion({
       reserva,
       ocupacionConfirmada,
@@ -271,7 +352,7 @@ export default function CambiarHorarioModal({
         antes: { fecha: reserva.fecha, fecha2: reserva.fecha2, horaId: reserva.horaId },
         despues: modo === 'reponer_d2'
           ? { fecha: reserva.fecha, fecha2: nuevaFecha2, horaId: reserva.horaId, horaIdReposicion }
-          : { fecha: nuevaFecha, fecha2: nuevaFecha2Calculada, horaId: nuevoHoraId }
+          : { fecha: nuevaFecha, fecha2: nuevaFecha2Efectiva, horaId: nuevoHoraId }
       });
       return;
     }
@@ -291,7 +372,7 @@ export default function CambiarHorarioModal({
       onConfirmar({
         modo: 'cambio_total',
         nuevaFecha,
-        nuevaFecha2: nuevaFecha2Calculada,
+        nuevaFecha2: nuevaFecha2Efectiva,
         nuevoHoraId,
         motivo,
         categoriaMotivo,
@@ -300,9 +381,71 @@ export default function CambiarHorarioModal({
     }
   };
 
-  const puedeConfirmar = !reservaCancelada && conflictos.length === 0 && (modo === 'reponer_d2'
-    ? (!!nuevaFecha2 && !!horaIdReposicion && !!motivo && !validando)
-    : (!!nuevaFecha && !!nuevoHoraId && !!motivo && !validando));
+  // FT-097: búsqueda de próxima disponibilidad. Solo sugiere; el admin aplica.
+  const buscarProxima = async (modoBusqueda) => {
+    const horaBusqueda = modo === 'reponer_d2' ? horaIdReposicion : nuevoHoraId;
+    const horaLabelBusqueda = (horarios || [])
+      .find(h => String(h.id) === String(horaBusqueda))?.label || '';
+    const motoBusqueda = modo === 'reponer_d2'
+      ? (motoReposicionId || reserva.motoAsignadaId || null)
+      : motoEfectiva;
+    if (!horaBusqueda || !horaLabelBusqueda) return;
+
+    setBuscandoDisponibilidad(true);
+    setSugerenciaDisponibilidad(null);
+    try {
+      const basePareja = nuevaFecha2Efectiva || nuevaFecha || hoy;
+      const baseD2 = modo === 'reponer_d2'
+        ? (nuevaFecha2 || sumarDias(reserva.fecha || hoy, 1))
+        : (nuevaFecha2Efectiva || sumarDias(nuevaFecha || hoy, 1));
+      // "Próxima" significa posterior a la fecha actual mostrada, no la misma.
+      const desde = sumarDias(modoBusqueda === 'pareja' ? basePareja : baseD2, 1);
+      const resultado = await buscarProximaDisponibilidadFresca({
+        modo: modoBusqueda,
+        desde,
+        limiteDias: LIMITE_BUSQUEDA_DIAS,
+        horaId: horaBusqueda,
+        horaLabel: horaLabelBusqueda,
+        reserva,
+        motoId: motoBusqueda,
+        motoProveedorId: obtenerProveedorMoto(motoBusqueda),
+        bloqueosAdmin,
+        hoy,
+        excluirReservaId: reserva.id
+      });
+      setSugerenciaDisponibilidad(
+        resultado ? { ...resultado, modo: modoBusqueda } : { modo: modoBusqueda, vacio: true }
+      );
+    } catch (error) {
+      console.error('[CambiarHorarioModal] Error buscando disponibilidad:', error);
+      setSugerenciaDisponibilidad({ modo: modoBusqueda, vacio: true });
+    } finally {
+      setBuscandoDisponibilidad(false);
+    }
+  };
+
+  const aplicarSugerencia = () => {
+    if (!sugerenciaDisponibilidad || sugerenciaDisponibilidad.vacio) return;
+    if (sugerenciaDisponibilidad.modo === 'pareja') {
+      setNuevaFecha(sugerenciaDisponibilidad.fecha);
+      setNuevaFecha2Manual(sugerenciaDisponibilidad.fecha2);
+    } else if (modo === 'reponer_d2') {
+      setNuevaFecha2(sugerenciaDisponibilidad.fecha2);
+    } else {
+      setNuevaFecha2Manual(sugerenciaDisponibilidad.fecha2);
+    }
+    setSugerenciaDisponibilidad(null);
+    setAdvertencias([]);
+    setConflictos([]);
+  };
+
+  const d2Valida = !esCursoDosDias || (!!nuevaFecha2Efectiva && nuevaFecha2Efectiva > nuevaFecha);
+  const puedeConfirmar = !reservaCancelada
+    && conflictos.length === 0
+    && causasDisponibilidad.length === 0
+    && (modo === 'reponer_d2'
+      ? (!!nuevaFecha2 && !!horaIdReposicion && !!motivo && !validando)
+      : (!!nuevaFecha && !!nuevoHoraId && d2Valida && !!motivo && !validando));
 
   const motosDisponibles = (motos || []).filter(m => m.activo !== false);
   const motoOriginal = (motos || []).find(m => String(m.id) === String(reserva.motoAsignadaId));
@@ -393,18 +536,44 @@ export default function CambiarHorarioModal({
               {/* Nueva fecha D2 */}
               <div>
                 <label className="block font-bold text-gray-700 text-xs mb-1">Nueva Fecha D2 *</label>
-                <input
-                  type="date"
-                  value={nuevaFecha2}
-                  onChange={(e) => {
-                    setNuevaFecha2(e.target.value);
-                    setHoraIdReposicion('');
-                    setAdvertencias([]);
-                    setConflictos([]);
-                  }}
-                  min={hoy}
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:border-blue-500"
-                />
+                <div className="flex gap-2">
+                  <input
+                    type="date"
+                    value={nuevaFecha2}
+                    onChange={(e) => {
+                      setNuevaFecha2(e.target.value);
+                      setHoraIdReposicion('');
+                      setSugerenciaDisponibilidad(null);
+                      setAdvertencias([]);
+                      setConflictos([]);
+                    }}
+                    min={hoy}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => buscarProxima('d2')}
+                    disabled={!horaIdReposicion || buscandoDisponibilidad}
+                    className="shrink-0 px-3 py-2 rounded-lg text-xs font-bold border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+                    title="Busca la próxima fecha con cupo para este bloque"
+                  >
+                    {buscandoDisponibilidad ? 'Buscando...' : 'Próxima fecha'}
+                  </button>
+                </div>
+                {sugerenciaDisponibilidad?.modo === 'd2' && (
+                  <div className={`mt-2 text-[11px] rounded-lg border p-2 ${sugerenciaDisponibilidad.vacio ? 'bg-orange-50 border-orange-200 text-orange-800' : 'bg-blue-50 border-blue-200 text-blue-800'}`}>
+                    {sugerenciaDisponibilidad.vacio
+                      ? `Sin cupo en los próximos ${LIMITE_BUSQUEDA_DIAS} días.`
+                      : (
+                        <span>
+                          Sugerencia: <b>{formatearFechaCorta(sugerenciaDisponibilidad.fecha2)}</b>.{' '}
+                          <button type="button" onClick={aplicarSugerencia} className="font-bold underline">
+                            Usar
+                          </button>
+                        </span>
+                      )}
+                  </div>
+                )}
               </div>
 
               {/* Bloque de reposición */}
@@ -478,19 +647,106 @@ export default function CambiarHorarioModal({
                   value={nuevaFecha}
                   onChange={(e) => {
                     setNuevaFecha(e.target.value);
-                    setNuevoHoraId('');
+                    setSugerenciaDisponibilidad(null);
                     setAdvertencias([]);
                     setConflictos([]);
                   }}
                   min={hoy}
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:border-blue-500"
                 />
-                {esCursoDosDias && nuevaFecha2Calculada && (
+                {!esCursoDosDias && (
                   <p className="text-[11px] text-gray-500 mt-1">
-                    Segunda fecha (automática): {nuevaFecha2Calculada}
+                    Curso de un día: solo se mueve D1.
                   </p>
                 )}
               </div>
+
+              {esCursoDosDias && (
+                <div>
+                  <label className="block font-bold text-gray-700 text-xs mb-1">
+                    Fecha D2 *
+                    {!nuevaFecha2Manual ? (
+                      <span className="text-gray-400 font-normal"> (por defecto D1 + 1)</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => { setNuevaFecha2Manual(''); setSugerenciaDisponibilidad(null); }}
+                        className="ml-2 text-[10px] font-bold text-blue-600 underline"
+                      >
+                        Volver a D1 + 1
+                      </button>
+                    )}
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="date"
+                      value={nuevaFecha2Efectiva || ''}
+                      onChange={(e) => {
+                        setNuevaFecha2Manual(e.target.value);
+                        setSugerenciaDisponibilidad(null);
+                        setAdvertencias([]);
+                        setConflictos([]);
+                      }}
+                      min={nuevaFecha || hoy}
+                      className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:border-blue-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => buscarProxima('pareja')}
+                      disabled={!nuevoHoraId || buscandoDisponibilidad}
+                      className="shrink-0 px-3 py-2 rounded-lg text-xs font-bold border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+                      title="Busca la próxima pareja de días consecutivos con cupo en este bloque"
+                    >
+                      {buscandoDisponibilidad ? 'Buscando...' : 'Próxima pareja'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-gray-500 mt-1">
+                    Por defecto se buscan las dos fechas juntas y consecutivas. Puedes ajustar D2 si esa fecha no tiene cupo.
+                  </p>
+                  {sugerenciaDisponibilidad?.modo === 'pareja' && (
+                    <div className={`mt-2 text-[11px] rounded-lg border p-2 ${sugerenciaDisponibilidad.vacio ? 'bg-orange-50 border-orange-200 text-orange-800' : 'bg-blue-50 border-blue-200 text-blue-800'}`}>
+                      {sugerenciaDisponibilidad.vacio
+                        ? `Sin cupo para dos días consecutivos en los próximos ${LIMITE_BUSQUEDA_DIAS} días.`
+                        : (
+                          <span>
+                            Sugerencia: <b>{formatearFechaCorta(sugerenciaDisponibilidad.fecha)}</b> y <b>{formatearFechaCorta(sugerenciaDisponibilidad.fecha2)}</b>.{' '}
+                            <button type="button" onClick={aplicarSugerencia} className="font-bold underline">
+                              Usar
+                            </button>
+                          </span>
+                        )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {modo === 'cambio_total' && esCursoDosDias && nuevaFecha && nuevaFecha2Efectiva && nuevaFecha2Efectiva <= nuevaFecha && (
+                <div
+                  data-testid="aviso-d2-invalida"
+                  className="bg-yellow-50 border border-yellow-200 rounded-lg p-2 text-[11px] text-yellow-900"
+                >
+                  La Fecha D2 debe ser posterior a la Nueva Fecha (D1). Elige otra fecha para continuar.
+                </div>
+              )}
+
+              {causasDisponibilidad.length > 0 && (
+                <div
+                  data-testid="causas-disponibilidad"
+                  className="bg-red-50 border-2 border-red-300 rounded-xl p-3"
+                >
+                  <h4 className="font-bold text-red-900 text-xs mb-1 flex items-center gap-1">
+                    <AlertTriangle size={14} />
+                    Fechas no disponibles
+                  </h4>
+                  <ul className="space-y-1">
+                    {causasDisponibilidad.map((causa, i) => (
+                      <li key={`${causa.tipo}-${causa.fecha}-${i}`} className="text-[11px] text-red-800">
+                        • <b>{formatearFechaCorta(causa.fecha)}</b> — {causa.detalle}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               <div>
                 <label className="block font-bold text-gray-700 text-xs mb-1">Nuevo Horario *</label>

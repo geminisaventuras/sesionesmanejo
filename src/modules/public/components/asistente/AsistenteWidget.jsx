@@ -15,6 +15,7 @@ import { crearInteresado } from '../../services/InteresadosCRMService';
 import { crearConversacion, guardarMensaje, registrarTurno } from '../../services/ConversacionesIAService';
 import { CONSENTIMIENTO_VERSION, normalizarInteresado, primerNombre } from '../../utils/crmHelpers';
 import PasoIdentidad from './PasoIdentidad';
+import { crearFlowId } from '../../../inscripcion/hooks/useInscripcionState';
 
 const CLAVE_IDENTIDAD = 'motoapp.chat.identidad';
 const GATE_VACIO = { nombre: '', telefono: '', consentimiento: false };
@@ -64,6 +65,7 @@ export default function AsistenteWidget({ pantallaCompleta = false } = {}) {
   const [texto, setTexto] = useState('');
   const [cargando, setCargando] = useState(false);
   const [whatsapp, setWhatsapp] = useState(null);
+  const [wizard, setWizard] = useState(null);
   const [gate, setGate] = useState(GATE_VACIO);
   const [erroresIdentidad, setErroresIdentidad] = useState([]);
   const [guardandoIdentidad, setGuardandoIdentidad] = useState(false);
@@ -138,7 +140,7 @@ export default function AsistenteWidget({ pantallaCompleta = false } = {}) {
     let kbVersion = null;
     let bot;
     if (local.delegar) {
-      respuesta = await preguntarAsistente({ mensaje: pregunta, pagina: window.location.pathname, historial, intencion });
+      respuesta = await preguntarAsistente({ mensaje: pregunta, pagina: window.location.pathname, historial, intencion, wizard });
       kbVersion = respuesta?.kbVersion || null;
       bot = normalizarRespuesta({ resultado: respuesta, intencion });
     } else {
@@ -157,6 +159,7 @@ export default function AsistenteWidget({ pantallaCompleta = false } = {}) {
 
     setMensajes((previos) => [...previos, bot]);
     setSugerencias(bot.quickReplies?.length ? bot.quickReplies : []);
+    setWizard(bot.wizard || null);
     if (bot.whatsapp) setWhatsapp(bot.whatsapp);
     setCargando(false);
 
@@ -333,6 +336,27 @@ export default function AsistenteWidget({ pantallaCompleta = false } = {}) {
                               <Fragment key={`texto-${posicion}`}>{segmento.valor}</Fragment>
                             )
                           ))}
+                        {mensaje.accion?.tipo === 'registro' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setWizard(null);
+                              if (!pantallaCompleta) setAbierto(false);
+                              navigate('/inscripcion', {
+                                state: {
+                                  origen: 'publico',
+                                  cursoId: mensaje.accion.cursoId,
+                                  sedeId: mensaje.accion.sedeId || null,
+                                  cursoSugerido: true,
+                                  entryToken: crearFlowId(),
+                                },
+                              });
+                            }}
+                            className="mt-2 inline-flex rounded-full bg-sky-700 px-3 py-1.5 text-[11px] font-bold text-white"
+                          >
+                            Completar registro
+                          </button>
+                        )}
                         {etiqueta && (
                           <span className="mt-1 block text-[10px] font-medium leading-tight text-slate-400">
                             {etiqueta}{mensaje.actualizadoEn ? ` · ${formatearActualizado(mensaje.actualizadoEn)}` : ''}

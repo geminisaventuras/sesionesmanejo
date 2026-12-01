@@ -40,7 +40,11 @@ function MiniCarreteraPack({ etapasKm = [] }) {
           Recorrido incluido en La Vía
         </span>
         <span className="shrink-0 font-extrabold text-emerald-400">
-          {incluyeKm0 ? 'Ruta completa (3 etapas)' : `Desde KM 1 (${etapasKm.length} etapas)`}
+          {incluyeKm0
+            ? etapasKm.length >= 3
+              ? 'Ruta completa (3 etapas)'
+              : `${etapasKm.length} etapas desde KM 0`
+            : `Desde KM 1 (${etapasKm.length} etapas)`}
         </span>
       </div>
 

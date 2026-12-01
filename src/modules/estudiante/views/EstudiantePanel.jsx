@@ -26,6 +26,7 @@ import { crearFlowId } from '../../inscripcion/hooks/useInscripcionState';
 import { MovilidadService } from '../../inscripcion/services/MovilidadService';
 import { diaDeSolicitud, horaInicioDesdeHorario } from '../../inscripcion/utils/movilidadHelpers';
 import { seleccionarSolicitudVigente } from '../utils/movilidadEstudiante';
+import { evaluarAccesoPanel } from '../utils/accesoPanel';
 
 import {
   Calendar, Clock, MapPin, Bike, BookOpen, Award, Compass, Library, FileText, Settings,
@@ -68,6 +69,9 @@ export function EstudiantePanel() {
   const [cursoDetalle, setCursoDetalle] = useState(null);
     const [reservasUsuario, setReservasUsuario] = useState([]);
   const [packsUsuario, setPacksUsuario] = useState([]);
+  const [accesosTeoricosPanel, setAccesosTeoricosPanel] = useState([]);
+  const [packsListos, setPacksListos] = useState(false);
+  const [accesosListos, setAccesosListos] = useState(false);
   const [isSearching, setIsSearching] = useState(true);
   
 
@@ -102,7 +106,7 @@ export function EstudiantePanel() {
     // Fase 3.8e: cargar packs del usuario (getDocs puntual — no listener)
   // 5.1-bis: extraído a useCallback para permitir refresh explícito
   const cargarPacks = useCallback(async () => {
-    if (!uid) { setPacksUsuario([]); return; }
+    if (!uid) { setPacksUsuario([]); setPacksListos(true); return; }
     try {
       const ref = collection(db, 'artifacts', APP_ID, 'public', 'data', 'reservasPack');
       const q = query(ref, where('userId', '==', String(uid)));
@@ -113,12 +117,28 @@ export function EstudiantePanel() {
     } catch (err) {
       console.error('[EstudiantePanel] Error cargando packs:', err);
       setPacksUsuario([]);
+    } finally {
+      setPacksListos(true);
     }
   }, [uid]);
 
   useEffect(() => {
     cargarPacks();
   }, [cargarPacks]);
+
+  // ERR-115: acceso a teóricos para decidir si el usuario tiene inscripción real.
+  useEffect(() => {
+    if (!uid) { setAccesosTeoricosPanel([]); setAccesosListos(true); return; }
+    let cancelado = false;
+    const ref = collection(db, 'artifacts', APP_ID, 'public', 'data', 'accesosTeoricos');
+    getDocs(query(ref, where('userId', '==', String(uid))))
+      .then((snap) => {
+        if (!cancelado) setAccesosTeoricosPanel(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      })
+      .catch(() => { if (!cancelado) setAccesosTeoricosPanel([]); })
+      .finally(() => { if (!cancelado) setAccesosListos(true); });
+    return () => { cancelado = true; };
+  }, [uid]);
 
   // T-159 / FT-086: recordatorio de movilidad en el Inicio del panel.
   // FT-090: se conserva la lista para detectar el día faltante (D1/D2).
@@ -389,6 +409,14 @@ export function EstudiantePanel() {
       .sort((a, b) => a.ordenSecuencia - b.ordenSecuencia);
   }, [cursos, reservasAprobadas]);
 
+  // ERR-115: sin inscripción real no hay panel; con pago pendiente/rechazado
+  // el panel queda limitado hasta la aprobación.
+  const accesoPanel = useMemo(
+    () => evaluarAccesoPanel({ reservas: misReservas, packs: packsUsuario, accesos: accesosTeoricosPanel }),
+    [misReservas, packsUsuario, accesosTeoricosPanel]
+  );
+  const accesoLimitado = accesoPanel.nivel === 'pendiente';
+
   const modoCorreccionEarly = reservaActual?.estadoPago === 'Rechazado' && misReservas.every(r => r.estadoPago !== 'Aprobado' && r.estadoCurso !== 'Aprobado');
 
   useEffect(() => {
@@ -402,7 +430,7 @@ export function EstudiantePanel() {
   const userUpdatedAt = ctx.user?.data?.updatedAt;
   const { metricas: metricasHook } = useMetricasUsuario(fbUser?.uid, userUpdatedAt);
 
-  if (isSearching) return <AppShell bgColor="bg-gray-50"><div className="flex items-center justify-center min-h-full"><Spinner message="Cargando tus datos..." /></div></AppShell>;
+  if (isSearching || !packsListos || !accesosListos) return <AppShell bgColor="bg-gray-50"><div className="flex items-center justify-center min-h-full"><Spinner message="Cargando tus datos..." /></div></AppShell>;
 
   
   const modoCorreccion = reservaActual?.estadoPago === 'Rechazado' && misReservas.every(r => r.estadoPago !== 'Aprobado' && r.estadoCurso !== 'Aprobado');
@@ -414,12 +442,14 @@ export function EstudiantePanel() {
   const header = <DashboardHeader nombre={reservaActual?.nombre || ctx.user?.data?.nombre} role="estudiante" onLogout={handleLogout} notifications={notifications} />;
   const TABS_V2 = ['inicio', 'servicios', 'historial', 'perfil'];
   const SUB_TABS = ['miCurso', 'cursos', 'formacion', 'retos', 'packs'];
+  // ERR-115: con pago pendiente/rechazado solo se permite Inicio y Perfil.
+  const tabActual = accesoLimitado && !modoCorreccion && !['inicio', 'perfil'].includes(tab) ? 'inicio' : tab;
   const activeTabCalculada = modoCorreccion
     ? tab
-    : TABS_V2.includes(tab)
-      ? tab
-      : SUB_TABS.includes(tab)
-        ? (tab === 'miCurso' ? 'inicio' : 'servicios')
+    : TABS_V2.includes(tabActual)
+      ? tabActual
+      : SUB_TABS.includes(tabActual)
+        ? (tabActual === 'miCurso' ? 'inicio' : 'servicios')
         : 'inicio';
 
   const metricas = metricasHook?.totales || ctx.user?.data?.metricas?.totales || {};
@@ -434,15 +464,24 @@ export function EstudiantePanel() {
   const footer = <DashboardFooter
     tabs={modoCorreccion
       ? [{ id: 'miCurso', icon: BookOpen, label: 'Mi Sesión' }, { id: 'perfil', icon: Settings, label: 'Perfil' }]
-      : [
-          { id: 'inicio',    icon: Compass,       label: 'Inicio',    badge: badges.inicio },
-          { id: 'servicios', icon: GraduationCap, label: 'Servicios', badge: badges.servicios },
-          { id: 'historial', icon: Clock,         label: 'Historial', badge: badges.historial },
-          { id: 'perfil',    icon: Settings,      label: 'Perfil',    badge: badges.perfil }
-        ]
+      : accesoLimitado
+        ? [
+            { id: 'inicio', icon: Compass,  label: 'Inicio', badge: badges.inicio },
+            { id: 'perfil', icon: Settings, label: 'Perfil', badge: badges.perfil }
+          ]
+        : [
+            { id: 'inicio',    icon: Compass,       label: 'Inicio',    badge: badges.inicio },
+            { id: 'servicios', icon: GraduationCap, label: 'Servicios', badge: badges.servicios },
+            { id: 'historial', icon: Clock,         label: 'Historial', badge: badges.historial },
+            { id: 'perfil',    icon: Settings,      label: 'Perfil',    badge: badges.perfil }
+          ]
     }
     activeTab={activeTabCalculada}
-    onTabChange={(t) => { if (modoCorreccion && t !== 'miCurso' && t !== 'perfil') return; setTab(t); setCursoDetalle(null); }}
+    onTabChange={(t) => {
+      if (modoCorreccion && t !== 'miCurso' && t !== 'perfil') return;
+      if (accesoLimitado && !modoCorreccion && !['inicio', 'perfil'].includes(t)) return;
+      setTab(t); setCursoDetalle(null);
+    }}
   />;
 
   const cursoAsignado = cursoDirecto || cursos.find(c => String(c.id) === String(reservaActual?.cursoId)) || { nombre: '', modulos: [], duracionTotal: 240 };
@@ -1026,10 +1065,29 @@ const estaCompletado = cursoAprobado || Boolean(completado?.fecha);
     );
   };
 
+  // ERR-115: sin reserva/pack/acceso no se muestra el panel.
+  if (accesoPanel.nivel === 'sin_acceso') {
+    return (
+      <AppShell header={header}>
+        <div className="p-6 flex flex-col items-center justify-center text-center min-h-full">
+          <div className="w-20 h-20 bg-amber-100 rounded-full flex items-center justify-center mb-4">
+            <AlertCircle size={40} className="text-amber-600" />
+          </div>
+          <h2 className="text-xl font-black text-gray-900 mb-2">Tu inscripción no está completa</h2>
+          <p className="text-sm text-gray-500 mb-6 max-w-sm">
+            Para entrar al panel necesitas una sesión registrada. Si apenas comenzaste el registro, completa los pasos y el pago; si ya pagaste, espera la confirmación del administrador.
+          </p>
+          <Button onClick={() => navigate('/inscripcion')} variant="primary">Completar mi inscripción</Button>
+          <button onClick={handleLogout} className="mt-4 text-xs font-bold text-gray-500 underline">Cerrar sesión</button>
+        </div>
+      </AppShell>
+    );
+  }
+
   return (
     <AppShell header={header} footer={footer}>
       <div className="p-4 space-y-4">
-        {tab === 'inicio' && (
+        {tabActual === 'inicio' && (
           <VistaInicio
             onNavigate={setTab}
             reservaActual={reservaActual}
@@ -1042,25 +1100,25 @@ const estaCompletado = cursoAprobado || Boolean(completado?.fecha);
             solicitandoMovilidad={solicitandoMovilidad}
           />
         )}
-        {tab === 'servicios' && !modoCorreccion && (
+        {tabActual === 'servicios' && !modoCorreccion && (
           <VistaServicios onNavigate={setTab} packActivo={packVigente} metricas={metricasHook} reservasUsuario={reservasUsuario} />
         )}
-        {tab === 'historial' && !modoCorreccion && <VistaHistorial />}
-        {tab === 'perfil' && <VistaPerfil />}
+        {tabActual === 'historial' && !modoCorreccion && <VistaHistorial />}
+        {tabActual === 'perfil' && <VistaPerfil />}
 
-        {SUB_TABS.includes(tab) && (
+        {SUB_TABS.includes(tabActual) && (
           <button
-            onClick={() => setTab(tab === 'miCurso' ? 'inicio' : 'servicios')}
+            onClick={() => setTab(tabActual === 'miCurso' ? 'inicio' : 'servicios')}
             className="text-xs font-bold text-blue-600 mb-2 flex items-center gap-1"
           >
             <ChevronLeft size={14} /> Volver
           </button>
         )}
-        {tab === 'miCurso' && <VistaMiCurso />}
-        {tab === 'cursos' && !modoCorreccion && <VistaCursos />}
-        {tab === 'formacion' && !modoCorreccion && <VistaFormacion showToast={showToast} />}
-        {tab === 'retos' && !modoCorreccion && <VistaFormacion showToast={showToast} />}
-        {tab === 'packs' && !modoCorreccion && <VistaPacks />}
+        {tabActual === 'miCurso' && <VistaMiCurso />}
+        {tabActual === 'cursos' && !modoCorreccion && <VistaCursos />}
+        {tabActual === 'formacion' && !modoCorreccion && <VistaFormacion showToast={showToast} />}
+        {tabActual === 'retos' && !modoCorreccion && <VistaFormacion showToast={showToast} />}
+        {tabActual === 'packs' && !modoCorreccion && <VistaPacks />}
 
         <LegalFooter compact />
       </div>

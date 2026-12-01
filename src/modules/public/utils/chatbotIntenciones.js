@@ -23,11 +23,13 @@ export const INTENCIONES = Object.freeze({
   MOVILIDAD: 'movilidad',
   TEORICOS: 'teoricos',
   RUTA: 'ruta',
+  AGENDAR: 'agendar',
   HUMANO: 'humano',
   DESCONOCIDO: 'desconocido',
 });
 
 export const SUGERENCIAS_INICIALES = Object.freeze([
+  'Agendar una sesión',
   'Packs y precios',
   'Sedes y horarios',
   'Requisitos para empezar',
@@ -39,6 +41,10 @@ const REGLAS = Object.freeze([
   {
     id: INTENCIONES.HUMANO,
     patrones: [/\bhablar con (una )?persona\b/, /\bhumano\b/, /\bagente\b/, /\bwhatsapp\b/, /\bnumero de contacto\b/, /\bcontacto\b/],
+  },
+  {
+    id: INTENCIONES.AGENDAR,
+    patrones: [/\bagendar\b/, /\breservar\b/, /\binscribi/, /\bcita\b/, /\bquiero (una )?sesion\b/, /\bcomo (agendo|reservo|me inscribo)\b/],
   },
   {
     id: INTENCIONES.CANCELACION,
@@ -108,6 +114,7 @@ const QUICK_REPLIES = Object.freeze({
   [INTENCIONES.MOVILIDAD]: ['Como funciona la movilidad', 'Recargo por distancia', 'Ver sesiones', 'Hablar con una persona'],
   [INTENCIONES.TEORICOS]: ['Cursos teoricos', 'Reto Vial', 'Emuladores', 'Ver sesiones'],
   [INTENCIONES.RUTA]: ['Clinica de Equilibrio', 'Moto Automatica', 'Moto Sincronica', 'Ver precios'],
+  [INTENCIONES.AGENDAR]: ['Sesión de manejo', 'Pack de sesiones', 'Curso teórico', 'Hablar con una persona'],
   [INTENCIONES.HUMANO]: ['Escribir por WhatsApp', 'Ver packs', 'Ver sesiones'],
   [INTENCIONES.DESCONOCIDO]: ['Packs y precios', 'Sedes y horarios', 'Requisitos', 'Hablar con una persona'],
 });
@@ -240,6 +247,8 @@ export function normalizarRespuesta({ resultado = {}, intencion = INTENCIONES.DE
       whatsapp: resultado?.derivarWhatsapp ? (resultado?.whatsappUrl || null) : null,
       motivo: resultado?.motivo || null,
       reintentable: false,
+      wizard: resultado?.wizard || null,
+      accion: resultado?.accion || null,
     };
   }
   return {
@@ -252,5 +261,7 @@ export function normalizarRespuesta({ resultado = {}, intencion = INTENCIONES.DE
     whatsapp: resultado?.derivarWhatsapp ? (resultado?.whatsappUrl || null) : null,
     motivo: resultado?.motivo || null,
     reintentable: esErrorReintentable(estado),
+    wizard: resultado?.wizard || null,
+    accion: resultado?.accion || null,
   };
 }

@@ -26,6 +26,8 @@ import {
   listaTexto,
   precioCurso,
   precioCursoConSede,
+  precioCursoDesde,
+  preciosCursoVarPorSede,
   textoPlano,
 } from './viaDatos';
 
@@ -43,6 +45,7 @@ function useBloquearScroll(abierto) {
 export function ViaModalDetalle({
   curso,
   sede = null,
+  sedes = null,
   prerequisitoLabel = null,
   bloqueado = false,
   onClose,
@@ -60,8 +63,10 @@ export function ViaModalDetalle({
   if (!curso) return null;
 
   const base = precioCurso(curso);
-  const precio = precioCursoConSede(curso, sede);
+  const usaLista = Array.isArray(sedes) && sedes.length > 0;
+  const precio = usaLista ? precioCursoDesde(curso, sedes) : precioCursoConSede(curso, sede);
   const recargo = base != null && precio != null ? Math.round((precio - base) * 100) / 100 : 0;
+  const mostrarDesde = usaLista ? preciosCursoVarPorSede(curso, sedes) : recargo > 0;
   const duracion = duracionCurso(curso);
   const dias = calcularDias(curso.duracionTotal);
   const queAprenderas = listaTexto(curso.queAprenderas);
@@ -112,7 +117,7 @@ export function ViaModalDetalle({
           <div className="grid grid-cols-3 gap-2 text-center">
             <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-2.5">
               <div className="text-[10px] font-bold uppercase text-slate-400">
-                {recargo > 0 ? 'Desde' : 'Inversión'}
+                {mostrarDesde ? 'Desde' : 'Inversión'}
               </div>
               <div className="text-base font-black tabular-nums text-slate-900">
                 {precio != null ? `$${formatearMonto(precio)}` : '—'}

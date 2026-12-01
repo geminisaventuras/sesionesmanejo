@@ -8,6 +8,7 @@
 
 import { calcularDias, formatearDias } from '../../../shared/utils/duraciones.js';
 import { CURSO_SECUENCIA } from '../../../../constants/cursoSecuencia.js';
+import { esCursoEquilibrioAvanzado } from '../../utils/rutaAprendizaje.js';
 
 export const KM_ETAPAS = Object.freeze({
   equilibrio: { km: 'KM 0', numero: 1, titulo: 'Equilibrio', tipoArte: 'equilibrio' },
@@ -75,6 +76,33 @@ export function precioCursoConSede(curso, sede) {
     crudo == null || crudo === '' || typeof crudo === 'boolean' ? 0 : Number(crudo);
   const recargoSeguro = Number.isFinite(recargo) && recargo > 0 ? recargo : 0;
   return Math.round((base + recargoSeguro) * 100) / 100;
+}
+
+// Precio "Desde" de la vitrina: el más económico entre las sedes disponibles
+// (base + menor recargo). Si no hay sedes, cae al precio base del curso.
+export function precioCursoDesde(curso, sedes = []) {
+  const base = precioCurso(curso);
+  if (base == null) return null;
+  const lista = Array.isArray(sedes) ? sedes.filter(Boolean) : [];
+  if (lista.length === 0) return base;
+  let minimo = null;
+  for (const sede of lista) {
+    const precio = precioCursoConSede(curso, sede);
+    if (precio == null) continue;
+    minimo = minimo == null ? precio : Math.min(minimo, precio);
+  }
+  return minimo == null ? base : minimo;
+}
+
+// Verdadero solo si las sedes producen precios distintos: ahí "Desde" aporta
+// información. Si todas cuestan igual, se muestra el monto sin la etiqueta.
+export function preciosCursoVarPorSede(curso, sedes = []) {
+  const lista = Array.isArray(sedes) ? sedes.filter(Boolean) : [];
+  if (lista.length < 2) return false;
+  const precios = new Set(
+    lista.map((sede) => precioCursoConSede(curso, sede)).filter((precio) => precio != null)
+  );
+  return precios.size > 1;
 }
 
 export function formatearMonto(valor) {
@@ -147,6 +175,92 @@ export function recomendacionPara({ experiencia, tipoMoto, etapas, cursos = [] }
     mensaje:
       'Si ya manejas lo básico, te ayudamos a soltarte de verdad: lectura de calle, cambios de canal seguros y más confianza en avenidas.',
   };
+}
+
+// T-179: recorrido guiado de 2 preguntas maximo.
+// Decision del Operador (01/12): si no se siente seguro sobre la moto y NUNCA
+// ha manejado bicicleta, se recomienda el Equilibrio de 2 dias
+// (`equilibrio_avanzado`); si ya ha manejado bicicleta, el Equilibrio de 1 dia.
+// Quien se siente seguro pasa a la Basica auto/sincronica. Los cursos salen
+// siempre del catalogo real; nunca se inventa uno.
+export function recomendacionGuiada({
+  seguroMoto = false,
+  tipoMoto = 'auto',
+  bicicleta = null,
+  etapas = {},
+  cursosExtra = [],
+} = {}) {
+  const equilibrio = etapas?.equilibrio?.[0] || null;
+  const extra = Array.isArray(cursosExtra) ? cursosExtra : [];
+  const equilibrioAvanzado = extra.find((curso) => esCursoEquilibrioAvanzado(curso)) || null;
+  const basicas = Array.isArray(etapas?.basicas) ? etapas.basicas : [];
+  const basicoAuto = basicas.find((curso) => curso?.tipoCurso === 'basico_auto') || null;
+  const basicoSincro = basicas.find((curso) => curso?.tipoCurso === 'basico_sincro') || null;
+
+  if (seguroMoto !== true) {
+    const prefiereAvanzado = bicicleta === false;
+    const curso = prefiereAvanzado
+      ? equilibrioAvanzado || equilibrio
+      : equilibrio || equilibrioAvanzado;
+    return {
+      clave: 'equilibrio',
+      curso,
+      variante: esCursoEquilibrioAvanzado(curso) ? 'avanzada' : 'estandar',
+    };
+  }
+
+  const preferido = tipoMoto === 'sincro' ? basicoSincro : basicoAuto;
+  const alterno = tipoMoto === 'sincro' ? basicoAuto : basicoSincro;
+  const curso = preferido || alterno || equilibrio;
+  const clave = curso?.tipoCurso === 'basico_auto' || curso?.tipoCurso === 'basico_sincro'
+    ? 'basicas'
+    : 'equilibrio';
+  return { clave, curso };
+}
+
+export function motivosRecomendacion({ seguroMoto = false, bicicleta = null, curso = null } = {}) {
+  const esEquilibrio = curso?.tipoCurso === 'equilibrio';
+  const esEquilibrioAvanzado = esCursoEquilibrioAvanzado(curso);
+
+  if (seguroMoto !== true || esEquilibrio || esEquilibrioAvanzado) {
+    if (bicicleta === false || esEquilibrioAvanzado) {
+      return [
+        'Nunca has manejado bicicleta: empezamos sin encender la moto',
+        'Trabajamos equilibrio, postura y confianza en pista cerrada',
+        'Moto y casco incluidos',
+      ];
+    }
+    return [
+      'Ya tienes base de bicicleta: pasamos directo a la moto',
+      'Reforzamos equilibrio, frenado y control a baja velocidad',
+      'Moto y casco incluidos',
+    ];
+  }
+  if (curso?.tipoCurso === 'basico_sincro') {
+    return [
+      'Ya partes con equilibrio sobre la moto',
+      'Practicas embrague, cambios y control en pista cerrada',
+      'Moto y casco incluidos',
+    ];
+  }
+  return [
+    'Ya partes con equilibrio sobre la moto',
+    'Practicas control, frenado y giros en pista cerrada',
+    'Moto y casco incluidos',
+  ];
+}
+
+export function etiquetaSesionCurso(curso) {
+  if (esCursoEquilibrioAvanzado(curso)) return 'Equilibrio avanzado';
+  const etiquetas = {
+    equilibrio: 'Equilibrio',
+    basico_auto: 'Automática',
+    basico_sincro: 'Sincrónica',
+    general: 'Práctica guiada',
+    motero: 'Práctica guiada',
+    equilibrio_avanzado: 'Equilibrio avanzado',
+  };
+  return etiquetas[curso?.tipoCurso] || null;
 }
 
 export function transmisionDePack(pack) {

@@ -11,6 +11,7 @@ export async function preguntarAsistente({
   pagina = '/',
   historial = [],
   intencion = '',
+  wizard = null,
   fetchImpl = fetch,
   endpoint = ENDPOINT,
   timeoutMs = 20000,
@@ -24,7 +25,7 @@ export async function preguntarAsistente({
     const res = await fetchImpl(`${endpoint}/asistente`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ mensaje, pagina, historial: turnos, intencion: String(intencion || '').slice(0, 32) }),
+      body: JSON.stringify({ mensaje, pagina, historial: turnos, intencion: String(intencion || '').slice(0, 32), wizard: wizard && typeof wizard === 'object' ? wizard : null }),
       signal: control.signal,
     });
     const data = await res.json().catch(() => null);

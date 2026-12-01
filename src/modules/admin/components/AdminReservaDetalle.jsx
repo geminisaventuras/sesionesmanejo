@@ -1222,6 +1222,13 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
         return showToast('Faltan datos: fecha y horario', 'error');
       }
 
+      // FT-097: defensa servidor. En cursos de 2 días, D2 debe existir y ser
+      // posterior a D1; sin edición manual sigue siendo D1 + 1.
+      const esCursoDosDiasTotal = (curso?.duracionTotal || 240) > 120;
+      if (esCursoDosDiasTotal && (!nuevaFecha2 || nuevaFecha2 <= nuevaFecha)) {
+        return showToast('El Día 2 debe ser una fecha posterior al Día 1', 'error');
+      }
+
       const horarioAnterior = {
         fecha: res.fecha,
         fecha2: res.fecha2,
