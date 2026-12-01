@@ -14,7 +14,7 @@ export function ModalExpiracion({ reintentosExpiracion, maxReintentos, onSelecci
         <AlertTriangle size={40} className="text-red-500 mx-auto mb-4" />
         <h3 className="font-black text-gray-900 text-lg mb-2">Tiempo Expirado</h3>
         <p className="text-sm text-gray-600 mb-6">
-          El tiempo de 10 minutos expiró. El bloque de horario ha sido liberado. Debe seleccionar uno nuevo.
+          El tiempo de 15 minutos expiró. El bloque de horario ha sido liberado. Debe seleccionar uno nuevo.
         </p>
         <div className="space-y-3">
           <Button

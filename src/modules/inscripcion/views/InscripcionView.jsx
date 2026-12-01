@@ -53,7 +53,9 @@ import { cumplePrerequisito } from '../../../constants/cursoSecuencia';
 import { useOcupacionConfirmadaRango } from '../../../hooks/useOcupacionConfirmadaRango';
 // T-159 / FT-085: si faltan site key o URL de verificacion se conserva la suma legada.
 const CAPTCHA = leerConfigCaptcha(import.meta.env);
-const LOCK_DURATION = 10 * 60 * 1000;
+// ERR-114: 15 min de retención; el margen de 60 s deja ~14 min reales.
+const LOCK_DURATION = 15 * 60 * 1000;
+const LOCK_SKEW_MARGIN = 60 * 1000;
 const MAX_REINTENTOS_EXPIRACION = 3;
 const MAX_DIAS_RESERVA = 30;
 // Freno táctico: el auto-jump no puede encadenar fechas indefinidamente.
@@ -1634,9 +1636,9 @@ if (necesitaMoto) {
       sessionStorage.setItem(LOCK_CONTEXT_KEY, JSON.stringify(capturarContextoLock(form, esPack, packId)));
       const motoSeleccionada = (motosLibres || []).find(m => String(m.id) === String(motoAsignadaId)) || null;
       const proveedorId = motoSeleccionada?.proveedorId || null;
-      updateForm({ horaId: bloque.id, instructorId, motoAsignadaId, proveedorId });      updateLockExpiresAt(Date.now() + LOCK_DURATION - 10000);
+      updateForm({ horaId: bloque.id, instructorId, motoAsignadaId, proveedorId });      updateLockExpiresAt(Date.now() + LOCK_DURATION - LOCK_SKEW_MARGIN);
       setLockExpirado(false); setReintentosExpiracion(0); setRenovacionUsada(false);
-      showToast('Horario seleccionado. Tienes 10 minutos para completar el pago.', 'success');
+      showToast('Horario seleccionado. Tienes 15 minutos para completar el pago.', 'success');
     } else {
       const codigo = result.error?.code;
       // El lock anterior ya se liberó: limpiar selección y temporizador para no
@@ -1673,8 +1675,8 @@ if (necesitaMoto) {
     setRenovacionUsada(true);
     const result = await LockService.renovarLock(lockId);
     if (result.success) {
-      updateLockExpiresAt(Date.now() + LOCK_DURATION - 10000);
-      showToast('Tiempo renovado. Tienes 10 minutos adicionales.', 'success');
+      updateLockExpiresAt(Date.now() + LOCK_DURATION - LOCK_SKEW_MARGIN);
+      showToast('Tiempo renovado. Tienes 15 minutos adicionales.', 'success');
     } else showToast(result.error.message || 'No se pudo renovar el tiempo', 'error');
   }, [lockId, renovacionUsada, disponibilidad, form.fecha1, form.horaId, ctx.horarios, limpiarLockPropioOptimista, updateLockId, updateLockExpiresAt, updateForm, showToast]);
 
@@ -1947,7 +1949,31 @@ if (necesitaMoto) {
         showToast('Ese horario ya comenzó. Elige otro bloque.', 'info');
         return;
       }
-      await LockService.renovarLock(lockId).catch(() => {});      updateLockExpiresAt(Date.now() + LOCK_DURATION - 10000);
+      // ERR-114: no avanzar con un bloqueo vencido. Primero renovar; si el
+      // lock venció o desapareció mientras se completaba el flujo, se
+      // re-adquiere con el MISMO id determinista. Si otro usuario lo tomó,
+      // crearLock falla y se informa como ocupado (no como "expiró").
+      const renovacion = await LockService.renovarLock(lockId).catch(() => ({ success: false }));
+      if (!renovacion.success) {
+        const reAdq = await LockService.crearLock(lockId, ctx.fbUser?.uid, {
+          fecha: form.fecha1,
+          fecha2: disponibilidad?.fecha2Calc || null,
+          horaId: form.horaId,
+          horaId2: form.horaId,
+          instructorId: form.instructorId,
+          motoAsignadaId: form.motoAsignadaId || null
+        }).catch(() => ({ success: false }));
+        if (!reAdq.success) {
+          limpiarLockPropioOptimista(lockId);
+          updateLockId(null); updateLockExpiresAt(null); setTiempoRestante(null);
+          setRenovacionUsada(false);
+          updateForm({ horaId: '', instructorId: '', motoAsignadaId: '', proveedorId: null });
+          sessionStorage.removeItem(LOCK_CONTEXT_KEY);
+          showToast('Tu bloqueo expiró y el horario ya no está disponible. Elige otro bloque.', 'error');
+          return;
+        }
+      }
+      updateLockExpiresAt(Date.now() + LOCK_DURATION - LOCK_SKEW_MARGIN);
       setLockExpirado(false); setRenovacionUsada(false);
       if (!esRecompra) {
         const guardadoPaso3 = await guardarProgresoConRetry(ctx.fbUser?.uid, 4, form, form.correo);
@@ -2016,8 +2042,10 @@ if (necesitaMoto) {
     }
   };
 
-   const handleBack = () => {
+   const handleBack = async () => {
     if (step === '2' && esRecompra) {
+      // ERR-114: al abandonar el flujo se libera el cupo de inmediato.
+      if (lockId) await LockService.liberarLock(lockId).catch(() => {});
       limpiarSesion();
       
       navigate('/portal-reservas');
@@ -2028,6 +2056,8 @@ if (necesitaMoto) {
     else if (step === '4') setStep('3');
     else {
       // LOCK-INVALIDATION-SSOT-V1: limpiar snapshot al abandonar el flujo.
+      // ERR-114: liberar el lock para que un "curioso" no retenga el cupo.
+      if (lockId) await LockService.liberarLock(lockId).catch(() => {});
       limpiarSesion();
       navigate('/');
     }
@@ -2111,7 +2141,7 @@ if (necesitaMoto) {
       <DashboardHeader 
         title={titulosPasos[step] || 'Inscripción'} 
         onBack={handleBack}
-        onLogout={async () => { limpiarSesion(); if (ctx.logoutUser) await ctx.logoutUser(); navigate('/'); }}
+        onLogout={async () => { if (lockId) await LockService.liberarLock(lockId).catch(() => {}); limpiarSesion(); if (ctx.logoutUser) await ctx.logoutUser(); navigate('/'); }}
         showNotifications={false}
       />
     } footer={

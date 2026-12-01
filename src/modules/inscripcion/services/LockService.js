@@ -4,8 +4,11 @@ import { construirLockIds, construirLocksPorSlot } from '../utils/solapamientoHe
 import { clasificarConflictoLock, clasificarRenovacion, esMismoSlotLock } from '../utils/locksHelpers';
 
 const MAX_LIMPIEZA = 10;
-const LOCK_DURATION_MS = 10 * 60 * 1000;
-const CLOCK_SKEW_MARGIN_MS = 10 * 1000;
+// ERR-114: 15 min para cubrir el viaje de pago (pago movil/transferencia).
+// El margen de 60 s deja ~14 min reales y tolera relojes de dispositivo
+// desfasados; las reglas acotan expiresAt con request.time (piso/techo).
+const LOCK_DURATION_MS = 15 * 60 * 1000;
+const CLOCK_SKEW_MARGIN_MS = 60 * 1000;
 
 /**
  * Clasifica la ocupación temporal (legible para cualquier autenticado) para un

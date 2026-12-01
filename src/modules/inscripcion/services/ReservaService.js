@@ -668,6 +668,60 @@ export const ReservaService = {
     const lockRef = doc(db, 'locks', lockId);
     const ocupacionConfirmadaRef = doc(db, 'ocupacionConfirmada', reservaDoc.id);
 
+    // ERR-114: si el lock venció (o ya no existe) mientras el usuario pagaba,
+    // se re-adquiere con el MISMO lockId determinista antes de la transacción.
+    // Si otro usuario tiene el slot, crearLock falla y se reporta como ocupado;
+    // si el slot sigue libre, el registro se completa en vez de mostrar
+    // "ocupado" sobre un horario que nadie tomó. No se libera aquí: la
+    // transacción vuelve a validar propiedad y recursos (más abajo).
+    const renovado = await LockService.renovarLock(lockId).catch(() => ({ success: false }));
+    if (!renovado.success) {
+      const reAdquirido = await LockService.crearLock(lockId, reservaData.userId, {
+        fecha: reservaData.fecha,
+        fecha2: reservaData.fecha2 || null,
+        horaId: reservaData.horaId,
+        horaId2: reservaData.horaId2 || null,
+        instructorId: reservaData.instructorId,
+        motoAsignadaId: reservaData.motoAsignadaId || null
+      }).catch(() => ({ success: false, error: { code: 'lock-write-denied' } }));
+      if (!reAdquirido.success) {
+        const codigo = reAdquirido.error?.code || 'slot-occupied';
+        if (codigo === 'lock-owner-mismatch') {
+          return {
+            success: false,
+            error: {
+              code: 'slot-occupied',
+              message: 'Ese horario acaba de ser ocupado por otra reserva. Elige otro bloque.'
+            }
+          };
+        }
+        return {
+          success: false,
+          error: {
+            code: codigo,
+            message: reAdquirido.error?.message || 'No pudimos verificar el horario. Intenta de nuevo.'
+          }
+        };
+      }
+      // Cierre de carrera: si el submit re-adquiere el lock justo después de
+      // que otro confirmó, la reserva ajena ya está en el espejo. Se re-valida
+      // la ocupación real antes de entrar a la transacción para no duplicar.
+      const rechequeo = await validarDisponibilidadAntesDeCrear({
+        fecha: reservaData.fecha,
+        fecha2: reservaData.fecha2 || null,
+        horaId: reservaData.horaId,
+        horaId2: reservaData.horaId2 || null,
+        instructorId: reservaData.instructorId || null,
+        motoAsignadaId: motoObjetivo,
+        motoProveedorId: validacionRecursos.data?.moto?.proveedorId || null,
+        sedeId: reservaData.sedeId,
+        userId: reservaData.userId,
+        lockId,
+        contexto: 'crearReserva-recheck'
+      });
+      if (!rechequeo.ok) return { success: false, error: rechequeo.error };
+    }
+
     try {
       await runTransaction(db, async (transaction) => {
         const crearError = (code, message) => {
