@@ -7,6 +7,8 @@
 // - Proveedor asignado: reserva.proveedorId es la fuente de verdad; no se infiere
 //   por el dueño de la moto (eso causaba deudas en el proveedor equivocado).
 
+import { obtenerFechaVenezuela } from './zonahoraria.js';
+
 const numero = (valor, fallback = 0) => {
   const n = Number(valor);
   return Number.isFinite(n) ? n : fallback;
@@ -197,17 +199,37 @@ export function montoPendienteInstructor(reserva, staffId) {
 
 /**
  * Detecta si el curso ya inició para efectos del relevo de tutor.
- * El estado del curso manda: `En Curso`, `Aprobado` y `Completado` son
- * evidencia explícita de inicio aunque falten marcas de sesión.
+ * Las marcas de sesión son evidencia inequívoca. `Aprobado`/`Completado`
+ * implican curso cerrado y por tanto iniciado. `En Curso` NO basta por sí
+ * solo: la aprobación del pago (individual y pack) lo escribe antes de la
+ * primera clase, así que solo cuenta si la primera fecha ya llegó.
  */
-const ESTADOS_CURSO_INICIADO = ['En Curso', 'Aprobado', 'Completado'];
+const ESTADOS_CURSO_INICIADO = ['Aprobado', 'Completado'];
 
-export function cursoIniciadoParaRelevo(reserva) {
+const fechaClave = (valor) => {
+  if (!valor) return null;
+  if (typeof valor === 'string') {
+    const coincidencia = /^(\d{4}-\d{2}-\d{2})/.exec(valor);
+    return coincidencia ? coincidencia[1] : null;
+  }
+  if (typeof valor?.toDate === 'function') return obtenerFechaVenezuela(valor.toDate());
+  if (valor instanceof Date) return obtenerFechaVenezuela(valor);
+  return null;
+};
+
+const primeraFechaReserva = (reserva) => {
+  const fechas = [reserva.fecha, reserva.fecha2]
+    .map(fechaClave)
+    .filter(Boolean)
+    .sort();
+  return fechas[0] || null;
+};
+
+export function cursoIniciadoParaRelevo(reserva, { hoy = obtenerFechaVenezuela() } = {}) {
   if (!reserva) return false;
-  if (ESTADOS_CURSO_INICIADO.includes(reserva.estadoCurso)) return true;
 
   const modulos = reserva.modulosEstado ? Object.values(reserva.modulosEstado) : [];
-  return Boolean(
+  const hayMarcaSesion = Boolean(
     reserva.sesionTotalInicio ||
     reserva.sesionDiariaInicio ||
     reserva.moduloEnProgreso ||
@@ -215,6 +237,18 @@ export function cursoIniciadoParaRelevo(reserva) {
     reserva.pausaActiva ||
     modulos.some((valor) => valor === true || Boolean(valor?.fecha) || valor?.completado === true)
   );
+  if (hayMarcaSesion) return true;
+
+  if (ESTADOS_CURSO_INICIADO.includes(reserva.estadoCurso)) return true;
+
+  if (reserva.estadoCurso === 'En Curso') {
+    const primeraFecha = primeraFechaReserva(reserva);
+    if (!primeraFecha) return true;
+    const hoyClave = fechaClave(hoy) || obtenerFechaVenezuela();
+    return primeraFecha <= hoyClave;
+  }
+
+  return false;
 }
 
 /**
