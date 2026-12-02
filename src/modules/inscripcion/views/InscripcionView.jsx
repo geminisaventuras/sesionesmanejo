@@ -49,7 +49,7 @@ import { calcularPrecioIndividual } from '../utils/precioIndividual';
 import { enriquecerDiasConRoles } from '../utils/disponibilidadRoles';
 import { filtrarMotosProveedorActivo } from '../utils/recursosHelpers';
 import { bloqueYaInicio, getHoraIdOcupacion } from '../../shared/utils/reservaHelpers';
-import { evaluarDisponibilidad } from '../utils/disponibilidadHelpers';
+import { evaluarDisponibilidad, validarSeleccionHorario } from '../utils/disponibilidadHelpers';
 import { cumplePrerequisito } from '../../../constants/cursoSecuencia';
 import { useOcupacionConfirmadaRango } from '../../../hooks/useOcupacionConfirmadaRango';
 // T-159 / FT-085: si faltan site key o URL de verificacion se conserva la suma legada.
@@ -937,11 +937,14 @@ useEffect(() => {
  
 
   // ─── Cálculo de disponibilidad ────────────────────────
-  const { bloqueos: bloqueosProveedor, cargando: cargandoProveedor } = useBloqueosProveedorEstado(form.fecha1, step === '3', fecha2Calc);
-  const { bloqueos: bloqueosAdmin, cargando: cargandoBloqueos } = useBloqueosAdmin(step === '3');
+  // ERR-118: el paso 4 también revalida la selección restaurada, así que los
+  // bloqueos deben seguir cargados al confirmar el pago.
+  const enPasoHorario = step === '3' || step === '4';
+  const { bloqueos: bloqueosProveedor, cargando: cargandoProveedor } = useBloqueosProveedorEstado(form.fecha1, enPasoHorario, fecha2Calc);
+  const { bloqueos: bloqueosAdmin, cargando: cargandoBloqueos } = useBloqueosAdmin(enPasoHorario);
   // FEATURE-BLOQUEOS-INSTRUCTORES: carga TODOS los bloqueos activos.
   // El filtro por fecha + instructor + hora lo hace afectaInstructor.
-  const { bloqueos: bloqueosInstructor, cargando: cargandoInstructor } = useBloqueosInstructor(step === '3');
+  const { bloqueos: bloqueosInstructor, cargando: cargandoInstructor } = useBloqueosInstructor(enPasoHorario);
   const sedeSeleccionada = (ctx.sedes || []).find(s => String(s.id) === String(form.sedeId));
 
  
@@ -1992,6 +1995,48 @@ if (necesitaMoto) {
     }
         if (step === '4') {
       if (lockExpirado) { showToast('El tiempo expiró. Debes seleccionar un nuevo horario.', 'error'); return; }
+      // ERR-118: un formulario restaurado puede conservar instructor/moto de
+      // una selección anterior. Revalidar D1+D2 (incluido D2 reprogramado)
+      // contra reservas, locks y bloqueos antes de pedir el pago.
+      const seleccion = validarSeleccionHorario({
+        form,
+        cursoSeleccionado,
+        horarios: ctx.horarios || [],
+        instructores: ctx.instructores || [],
+        motos: ctx.motos || [],
+        proveedoresPublicos: ctx.proveedoresPublicos || [],
+        reservasConfirmadas: ocupacionConfirmada || [],
+        activeLocks: activeLocks || [],
+        currentUserId: ctx.fbUser?.uid,
+        bloqueosAdmin,
+        bloqueosProveedor,
+        bloqueosInstructor,
+        fecha2Calc,
+        todayStr
+      });
+      if (!seleccion.ok) {
+        if (lockId) await LockService.liberarLock(lockId).catch(() => {});
+        limpiarLockPropioOptimista(lockId);
+        updateLockId(null); updateLockExpiresAt(null); setTiempoRestante(null);
+        setRenovacionUsada(false); setSelectingBlockId(null);
+        updateForm({ horaId: '', instructorId: '', motoAsignadaId: '', proveedorId: null });
+        sessionStorage.removeItem(LOCK_CONTEXT_KEY);
+        setStep('3');
+        const mensajesConflicto = {
+          'fecha-pasada': 'La fecha de tu sesión ya pasó. Elige una nueva fecha y horario.',
+          'horario-invalido': 'Ese bloque ya no está disponible. Elige otro horario.',
+          'instructor-invalido': 'El instructor de tu selección ya no está disponible. Elige otro bloque.',
+          'moto-invalida': 'La moto de tu selección ya no está disponible. Elige otro bloque.',
+          'bloqueo-admin': 'La administración bloqueó una de las fechas de este horario. Elige otro bloque.',
+          'bloqueo-instructor': 'Tu instructor ya no está disponible en una de las fechas. Elige otro bloque.',
+          'bloqueo-proveedor': 'La moto de tu selección está bloqueada en una de las fechas. Elige otro bloque.',
+          'ocupado-instructor': 'El instructor ya tiene otra sesión en D1 o D2. Elige otro bloque.',
+          'ocupado-moto': 'La moto ya está ocupada en D1 o D2. Elige otro bloque.',
+          'lock': 'Otra persona está separando ese horario. Elige otro bloque.'
+        };
+        showToast(mensajesConflicto[seleccion.motivo] || 'Tu horario ya no está disponible. Elige otro bloque.', 'error');
+        return;
+      }
       // Validar campos de pago con Zod
       const validacionPago = validarPaso4(form);
       if (!validacionPago.success) {

@@ -1,11 +1,12 @@
 // Disponibilidad pura del flujo de inscripcion.
 // Extraida de InscripcionView sin cambiar la logica para reutilizarla en la
 // proyeccion publica del asistente (fase 1b). No agregar reglas nuevas aqui.
-import { afectaFechaAdmin, afectaHorarioAdmin, afectaInstructor, afectaProveedor } from '../../shared/utils/bloqueosHelpers.js';
+import { afectaFechaAdmin, afectaHorarioAdmin, afectaInstructor, afectaProveedor, detectarBloqueosAgenda } from '../../shared/utils/bloqueosHelpers.js';
 import { calcularNecesitaMoto, puedeCalcularDisponibilidad } from '../../shared/utils/motoHelpers.js';
 import { ordenarHorarios } from '../../shared/utils/horarios.js';
 import { filtrarMotosProveedorActivo } from './recursosHelpers.js';
 import { getHoraIdOcupacion } from '../../shared/utils/reservaHelpers.js';
+import { construirSlotsObjetivo, detectarSolapamiento, detectarLocksActivos } from './solapamientoHelpers.js';
 
 const MAX_DIAS_RESERVA = 30;
 
@@ -269,3 +270,125 @@ if (!necesitaMoto) {
 
   return { diasDisponibles, bloques, fecha2Calc, maxDate };
 };
+
+/**
+ * ERR-118: revalidación final del recurso elegido antes de crear la reserva.
+ *
+ * La grilla del paso 3 ya usa el bloque efectivo de D2 (`horaIdReposicion`),
+ * pero un formulario restaurado puede llegar al paso 4 con `instructorId` /
+ * `motoAsignadaId` guardados de una selección anterior. Este guard replica el
+ * cross-check del servidor (reservas, locks y bloqueos) para D1 y D2 y evita
+ * que el usuario pague un bloque que el servidor va a rechazar.
+ *
+ * Es puro: no consulta Firestore ni modifica estado.
+ */
+export function validarSeleccionHorario({
+  form = {},
+  cursoSeleccionado = null,
+  horarios = [],
+  instructores = [],
+  motos = [],
+  proveedoresPublicos = [],
+  reservasConfirmadas = [],
+  activeLocks = [],
+  currentUserId = null,
+  bloqueosAdmin = [],
+  bloqueosProveedor = [],
+  bloqueosInstructor = [],
+  fecha2Calc = null,
+  todayStr = null
+} = {}) {
+  const fecha1 = form.fecha1 || null;
+  const horaId = form.horaId || null;
+  const fecha2 = fecha2Calc || null;
+
+  if (!fecha1 || !horaId) return { ok: false, motivo: 'horario-invalido' };
+  if (todayStr && fecha1 < todayStr) return { ok: false, motivo: 'fecha-pasada', fecha: fecha1 };
+
+  const horario = (horarios || []).find(h => String(h.id) === String(horaId));
+  if (!horario || horario.activo === false || horario.isLunch) {
+    return { ok: false, motivo: 'horario-invalido', fecha: fecha1 };
+  }
+
+  const instructorId = form.instructorId || null;
+  const instructor = (instructores || []).find(i => String(i.id) === String(instructorId));
+  const permitidos = cursoSeleccionado?.instructoresPermitidos;
+  const instructorPermitido = Array.isArray(permitidos)
+    && permitidos.length > 0
+    && permitidos.includes(String(instructorId));
+  if (!instructor || !instructor.activo || !(instructor.sedes || []).includes(form.sedeId) || !instructorPermitido) {
+    return { ok: false, motivo: 'instructor-invalido', fecha: fecha1 };
+  }
+
+  const { necesitaMoto } = calcularNecesitaMoto(cursoSeleccionado, form.traeMoto);
+  let moto = null;
+  if (necesitaMoto) {
+    moto = (motos || []).find(m => String(m.id) === String(form.motoAsignadaId));
+    const motoPermitida = moto
+      && moto.activo
+      && moto.tipo === form.tipoMoto
+      && (moto.sedes || []).includes(form.sedeId)
+      && filtrarMotosProveedorActivo([moto], proveedoresPublicos).length > 0;
+    if (!motoPermitida) return { ok: false, motivo: 'moto-invalida', fecha: fecha1 };
+  }
+
+  const slots = construirSlotsObjetivo({ fecha: fecha1, fecha2, horaId, horaId2: horaId });
+  const fechas = slots.map(s => s.fecha);
+
+  const bloqueoAdmin = (bloqueosAdmin || []).find(b =>
+    afectaHorarioAdmin(b, horaId)
+    && fechas.some(f => afectaFechaAdmin(b, f, form.sedeId))
+  );
+  if (bloqueoAdmin) {
+    return { ok: false, motivo: 'bloqueo-admin', fecha: fechas.find(f => afectaFechaAdmin(bloqueoAdmin, f, form.sedeId)) };
+  }
+
+  const slotsConLabel = slots.map(slot => ({ ...slot, horaLabel: horario.label || null }));
+  const bloqueosAgenda = detectarBloqueosAgenda({
+    slots: slotsConLabel,
+    instructorId,
+    motoId: moto?.id || null,
+    motoProveedorId: moto?.proveedorId || null,
+    sedeId: form.sedeId,
+    bloquesGlobales: bloqueosProveedor,
+    bloquesInstructores: bloqueosInstructor
+  });
+  if (bloqueosAgenda.length > 0) {
+    const conflicto = bloqueosAgenda[0];
+    return {
+      ok: false,
+      motivo: conflicto.tipo === 'proveedor' ? 'bloqueo-proveedor' : 'bloqueo-instructor',
+      fecha: conflicto.fecha || fecha1
+    };
+  }
+
+  const solapamiento = detectarSolapamiento({
+    reservasConfirmadas,
+    slotsObjetivo: slots,
+    instructorId,
+    motoAsignadaId: moto?.id || null
+  });
+  if (solapamiento.haySolapamiento) {
+    const conflicto = solapamiento.conflictos[0];
+    return {
+      ok: false,
+      motivo: conflicto.tipo.includes('instructor') ? 'ocupado-instructor' : 'ocupado-moto',
+      fecha: conflicto.fecha,
+      reservaId: conflicto.reservaId || null
+    };
+  }
+
+  const lockConflicto = detectarLocksActivos({
+    locksTemporales: activeLocks,
+    slotsObjetivo: slots,
+    instructorId,
+    motoAsignadaId: moto?.id || null,
+    currentUserId
+  });
+  if (lockConflicto.hayConflicto) {
+    const conflicto = lockConflicto.conflictos[0];
+    return { ok: false, motivo: 'lock', fecha: conflicto.fecha };
+  }
+
+  return { ok: true, slots };
+}
