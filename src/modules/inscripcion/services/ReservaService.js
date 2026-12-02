@@ -17,6 +17,7 @@ import { validarInstructorPermitidoCurso } from '../utils/instructoresPermitidos
 import { obtenerFechaVenezuela } from '../../shared/utils/zonahoraria';
 import { evaluarSlotPasado, fechaVetHoy } from '../../shared/utils/reservaHelpers.js';
 import { emitirEvento } from '../../shared/services/NotificacionesEventos';
+import { normalizarDatosPersonales } from '../../shared/utils/textoHelpers';
 
 const appId = 'motoescuela-pro-v1';
 
@@ -448,7 +449,7 @@ export const ReservaService = {
         paso: Number(paso),
         datosFormulario: {
           ...(existente.datosFormulario || {}),
-          ...datosFormulario,
+          ...normalizarDatosPersonales(datosFormulario),
           pin: pinFinal
         },
         updatedAt: Timestamp.now(),
@@ -805,7 +806,7 @@ export const ReservaService = {
         }
 
         const datosReserva = {
-          ...validacion.data,
+          ...normalizarDatosPersonales(validacion.data),
           userId: reservaData.userId,
           cursoId: reservaData.cursoId,
           tipoCurso: typeof reservaData.tipoCurso === 'string' ? reservaData.tipoCurso.trim() : null,
@@ -932,6 +933,8 @@ export const ReservaService = {
     if (packData.userId && packData.userId !== usuarioActual.uid) {
       return { success: false, error: { code: 'identity-mismatch', message: 'El userId no coincide con tu sesión' } };
     }
+
+    const packDataNormalizado = normalizarDatosPersonales(packData);
 
     // Freno: 1 pack de sesiones activo máximo (los de solo teóricos sí se permiten en N)
     let packPreData = null;
@@ -1256,8 +1259,8 @@ export const ReservaService = {
         const datosChild = {
           userId: usuarioActual.uid,
           cedula: packData.cedula || null,
-          nombre: packData.nombre || null,
-          apellido: packData.apellido || null,
+          nombre: packDataNormalizado.nombre || null,
+          apellido: packDataNormalizado.apellido || null,
           correo: packData.correo || null,
           telefono: packData.telefono || null,
           contactoEmergencia: packData.contactoEmergencia || null,
@@ -1269,7 +1272,7 @@ export const ReservaService = {
           municipioId: packData.municipioId || null,
           ciudad: packData.ciudad || null,
           ciudadId: packData.ciudadId || null,
-          zona: packData.zona || null,
+          zona: packDataNormalizado.zona || null,
           condicionMedica: packData.condicionMedica || null,
           detalleCondicion: packData.detalleCondicion || null,
           cursoId: String(cursoEq.id),
@@ -1410,6 +1413,8 @@ export const ReservaService = {
     if (!usuarioActual) {
       return { success: false, error: { code: 'no-auth', message: 'Sesión no encontrada' } };
     }
+
+    const packDataNormalizado = normalizarDatosPersonales(packData);
 
     const maestraRef = doc(db, 'artifacts', appId, 'public', 'data', 'reservasPack', packData.packReservaId);
     const lockRef = doc(db, 'locks', lockId);
@@ -1650,8 +1655,8 @@ export const ReservaService = {
         const datosChild = {
           userId: usuarioActual.uid,
           cedula: packData.cedula || null,
-          nombre: packData.nombre || null,
-          apellido: packData.apellido || null,
+          nombre: packDataNormalizado.nombre || null,
+          apellido: packDataNormalizado.apellido || null,
           correo: packData.correo || null,
           telefono: packData.telefono || null,
           contactoEmergencia: packData.contactoEmergencia || null,
@@ -1663,7 +1668,7 @@ export const ReservaService = {
           municipioId: packData.municipioId || null,
           ciudad: packData.ciudad || null,
           ciudadId: packData.ciudadId || null,
-          zona: packData.zona || null,
+          zona: packDataNormalizado.zona || null,
           condicionMedica: packData.condicionMedica || null,
           detalleCondicion: packData.detalleCondicion || null,
           cursoId: String(cursoData.id),

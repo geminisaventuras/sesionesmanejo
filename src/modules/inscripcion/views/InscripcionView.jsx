@@ -33,6 +33,7 @@ import { ArrowRight, Check, Award, Bike } from 'lucide-react';
 
 import { validarPaso1, validarPaso4 } from '../../shared/schemas/validations';
 import { formatearSede } from '../../shared/utils/sedesHelpers';
+import { normalizarDatosPersonales } from '../../shared/utils/textoHelpers';
 import { resolverUbicacionInscripcion } from '../../shared/utils/geografiaHelpers';
 
 
@@ -1180,7 +1181,7 @@ const disponibilidad = useMemo(() => {
       municipios: ctx.municipios,
       ciudades: ctx.ciudades
     });
-    const formLimpio = { ...restoForm, ...ubicacionEnvio };
+    const formLimpio = normalizarDatosPersonales({ ...restoForm, ...ubicacionEnvio });
     let result;
 
     if (esPack && packActivo) {
@@ -1193,8 +1194,8 @@ const disponibilidad = useMemo(() => {
       result = await ReservaService.crearReservaPack({
         packId: packActivo.id,
         userId: uid,
-        nombre: form.nombre,
-        apellido: form.apellido,
+        nombre: formLimpio.nombre,
+        apellido: formLimpio.apellido,
         cedula: form.cedula,
         correo: form.correo,
         telefono: form.telefono,
@@ -1290,7 +1291,7 @@ const disponibilidad = useMemo(() => {
                 version: MOVILIDAD_AUTORIZACION_VERSION,
                 aceptadaEn: new Date().toISOString(),
               },
-              nombreEstudiante: `${form.nombre || ''} ${form.apellido || ''}`.trim(),
+              nombreEstudiante: `${formLimpio.nombre || ''} ${formLimpio.apellido || ''}`.trim(),
               telefonoEstudiante: form.telefono || '',
             });
             if (!movRes.success) todasOk = false;
@@ -1340,7 +1341,7 @@ const disponibilidad = useMemo(() => {
                   version: MOVILIDAD_AUTORIZACION_VERSION,
                   aceptadaEn: new Date().toISOString(),
                 },
-                nombreEstudiante: `${form.nombre || ''} ${form.apellido || ''}`.trim(),
+                nombreEstudiante: `${formLimpio.nombre || ''} ${formLimpio.apellido || ''}`.trim(),
                 telefonoEstudiante: form.telefono || '',
               });
               if (!movRes.success) todasOk = false;

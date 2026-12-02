@@ -9,3 +9,18 @@ export function capitalizarPrimera(texto) {
   if (!limpio) return '';
   return limpio.charAt(0).toUpperCase() + limpio.slice(1).toLowerCase();
 }
+
+/**
+ * Normaliza los campos de identidad que se persisten en Firestore.
+ * No agrega campos ausentes y respeta cualquier otro dato del objeto.
+ */
+export function normalizarDatosPersonales(datos) {
+  if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return datos;
+  const salida = { ...datos };
+  for (const campo of ['nombre', 'apellido', 'zona']) {
+    if (typeof salida[campo] === 'string') {
+      salida[campo] = capitalizarPrimera(salida[campo]);
+    }
+  }
+  return salida;
+}
