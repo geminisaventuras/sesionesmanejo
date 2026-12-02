@@ -4,6 +4,8 @@ import { collection, query, where, getDocs } from 'firebase/firestore';
 import { db } from '../../../firebase';
 import { AppContext } from '../../../context/AppContextValue';
 import { Clock, BookOpen, GraduationCap, Package, Receipt, DollarSign, X } from 'lucide-react';
+import { estadoVigenciaPack } from '../../shared/utils/packVigencia';
+import { PackVigenciaBadge } from './PackVigencia';
 
 const APP_ID = 'motoescuela-pro-v1';
 
@@ -11,6 +13,7 @@ const ESTADO_LABEL = {
   completados: { label: 'Completado', color: 'bg-green-100 text-green-700' },
   cancelados: { label: 'Cancelado', color: 'bg-gray-100 text-gray-700' },
   rechazados: { label: 'Rechazado', color: 'bg-red-100 text-red-700' },
+  vencidos: { label: 'Vencido', color: 'bg-rose-100 text-rose-700' },
   Aprobado: { label: 'Aprobado', color: 'bg-green-100 text-green-700' },
   Pendiente: { label: 'Pendiente', color: 'bg-orange-100 text-orange-700' },
   Cancelado: { label: 'Cancelado', color: 'bg-gray-100 text-gray-700' },
@@ -88,6 +91,7 @@ export function VistaHistorial() {
       let estado = null;
       if (p.estadoPago === 'Cancelado' || p.estado === 'cancelado') estado = 'cancelados';
       else if (p.estado === 'completado') estado = 'completados';
+      else if (p.estado === 'vencido' || estadoVigenciaPack(p) === 'vencido') estado = 'vencidos';
       if (estado) timeline.push({
         tipo: 'pack',
         id: p.id,
@@ -177,7 +181,8 @@ export function VistaHistorial() {
         subReservas: p.subReservas || [],
         baseUSD: base,
         descuentoUSD: desc,
-        teoricosIncluidos: p.packSnapshot?.cursosTeoricosIncluidos || p.cursosTeoricosIncluidos || []
+        teoricosIncluidos: p.packSnapshot?.cursosTeoricosIncluidos || p.cursosTeoricosIncluidos || [],
+        pack: p
       });
     });
 
@@ -267,6 +272,9 @@ export function VistaHistorial() {
                     {cfg.label}
                   </span>
                 </div>
+                {esPack && item.pack && (
+                  <PackVigenciaBadge pack={item.pack} className="self-start" />
+                )}
                 
                 {/* Detalles del pago (solo si hay datos) */}
                 {(item.montoUSD > 0 || item.montoVES > 0 || item.pagoRef) && (

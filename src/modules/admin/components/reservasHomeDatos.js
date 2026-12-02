@@ -2,6 +2,7 @@
 // Solo presentación: no cambia conteos, filtros ni reglas de negocio.
 import { getHoraIdOcupacion } from '../../shared/utils/reservaHelpers';
 import { esReservaEnCurso, obtenerFechaMasCercana } from '../utils/reservasHelpers';
+import { etiquetaVigenciaPack, formatearVencimientoCorto } from '../../shared/utils/packVigencia';
 
 const pad2 = (valor) => String(valor).padStart(2, '0');
 
@@ -115,6 +116,7 @@ export const itemDesdePack = (pack) => {
   const cancelado = pack?.estado === 'cancelado';
   const completado = pack?.estado === 'completado';
   const academico = cancelado ? null : (completado ? 'Completado' : (completados > 0 ? 'Iniciado' : 'NoIniciado'));
+  const vigencia = etiquetaVigenciaPack(pack);
   let academiaTexto = 'Pack sin iniciar';
   if (cancelado) academiaTexto = 'Pack cancelado';
   else if (completado) academiaTexto = 'Pack completado';
@@ -140,6 +142,9 @@ export const itemDesdePack = (pack) => {
     motivoTono: pack.estadoPago === 'Rechazado' ? 'alta' : 'media',
     creadoMs: minutosDeTimestamp(pack.fechaCompra),
     ruta: `/admin/pack/${pack.id}`,
+    vigencia: vigencia.estado,
+    vigenciaTexto: vigencia.texto,
+    vigenciaFecha: formatearVencimientoCorto(pack),
   };
 };
 

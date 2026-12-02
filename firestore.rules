@@ -1354,15 +1354,36 @@ service cloud.firestore {
           (
             // RAMA 3 - TUTOR ASIGNADO: avance y vencimiento
             resource.data.cursoReservaId != null &&
+            resource.data.estadoPago == 'Aprobado' &&
             get(/databases/$(database)/documents/artifacts/motoescuela-pro-v1/public/data/reservas/$(resource.data.cursoReservaId)).data.instructorId == request.auth.uid &&
+            // ADR-028: la gracia solo aplica a una hija agendada en vigencia.
+            get(/databases/$(database)/documents/artifacts/motoescuela-pro-v1/public/data/reservas/$(resource.data.cursoReservaId)).data.get('createdAt', request.time) <= resource.data.vencimiento &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'subReservas', 'cursoActual', 'estado'
+              'subReservas', 'cursoActual', 'estado', 'vencimiento'
             ]) &&
             request.resource.data.cursoActual >= resource.data.cursoActual &&
             request.resource.data.cursoActual <= resource.data.cursoActual + 1 &&
+            // ADR-028: el tutor puede extender la vigencia al completar una
+            // sesión agendada dentro de la vigencia (gracia), con tope de 90 días.
+            (
+              request.resource.data.vencimiento == resource.data.vencimiento ||
+              (
+                resource.data.vencimiento is timestamp &&
+                resource.data.vencimiento < request.time &&
+                request.resource.data.vencimiento is timestamp &&
+                request.resource.data.vencimiento > request.time &&
+                request.resource.data.vencimiento <= request.time + duration.value(90, 'd')
+              )
+            ) &&
             (
               resource.data.estado == request.resource.data.estado ||
               (resource.data.estado == 'activo' && request.resource.data.estado == 'completado') ||
+              (
+                // ADR-028: la gracia reactiva un pack vencido al completar.
+                resource.data.estado == 'vencido' &&
+                request.resource.data.estado == 'activo' &&
+                request.resource.data.vencimiento > request.time
+              ) ||
               (
                 resource.data.estado == 'activo' &&
                 request.resource.data.estado == 'vencido' &&
@@ -1612,6 +1633,24 @@ service cloud.firestore {
         request.resource.data.reservaId is string &&
         request.resource.data.tipo is string &&
         request.resource.data.autorId is string &&
+        request.resource.data.antes is map &&
+        request.resource.data.despues is map &&
+        request.resource.data.inmutable == true &&
+        request.resource.data.createdAt is timestamp;
+      allow update, delete: if false;
+    }
+
+    // FT-098: bitácora append-only de cambios de vigencia de packs.
+    // Solo admin lee y crea; update/delete siempre denegados.
+    match /auditoriaPacks/{eventoId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() &&
+        request.resource.data.packReservaId is string &&
+        request.resource.data.tipo is string &&
+        request.resource.data.autorId is string &&
+        request.resource.data.autorId == request.auth.uid &&
+        request.resource.data.motivo is string &&
+        request.resource.data.motivo.size() <= 300 &&
         request.resource.data.antes is map &&
         request.resource.data.despues is map &&
         request.resource.data.inmutable == true &&

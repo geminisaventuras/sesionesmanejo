@@ -17,6 +17,7 @@ import { useAdminReservas } from '../hooks/useAdminReservas';
 import ModalMotivoRechazo from '../../shared/components/ModalMotivoRechazo';
 import ModalWhatsApp from '../../shared/components/ModalWhatsApp';
 import { construirMensajePackAprobado, construirMensajeRechazo, construirLinkWhatsApp, codigoReservaCorto, getBaseUrl } from '../../shared/services/WhatsAppService';
+import { etiquetaVigenciaPack, formatearVencimientoCorto } from '../../shared/utils/packVigencia';
 
 const formatearFecha = (fechaStr) => {
   if (!fechaStr) return '—';
@@ -36,6 +37,11 @@ const AdminPackDetalle = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Estado para el modal de motivo de rechazo: null | 'rechazar'
   const [modalMotivo, setModalMotivo] = useState(null);
+  // FT-098: extensión de vigencia auditada.
+  const [mostrarExtension, setMostrarExtension] = useState(false);
+  const [diasExtension, setDiasExtension] = useState(30);
+  const [motivoExtension, setMotivoExtension] = useState('');
+  const [guardandoExtension, setGuardandoExtension] = useState(false);
 
   const pack = useMemo(
     () => (packs || []).find(p => String(p.id) === String(packReservaId)),
@@ -206,6 +212,36 @@ const AdminPackDetalle = () => {
     Cancelado: 'bg-gray-200 text-gray-700',
   };
 
+  const vigencia = etiquetaVigenciaPack(pack);
+
+  const handleExtenderVigencia = async () => {
+    if (!mostrarExtension) {
+      setMostrarExtension(true);
+      return;
+    }
+    if (String(motivoExtension).trim().length < 3) {
+      showToast('Escribe el motivo de la extensión', 'error');
+      return;
+    }
+    setGuardandoExtension(true);
+    try {
+      const res = await ReservaService.extenderVigenciaPack(pack.id, {
+        dias: Number(diasExtension),
+        motivo: motivoExtension,
+        actorId: user?.uid || user?.id || null
+      });
+      if (res.success) {
+        showToast(`Vigencia extendida ${diasExtension} días`, 'success');
+        setMostrarExtension(false);
+        setMotivoExtension('');
+      } else {
+        showToast(res.error?.message || 'No se pudo extender la vigencia', 'error');
+      }
+    } finally {
+      setGuardandoExtension(false);
+    }
+  };
+
   return (
     <AppShell header={header} footer={footer} bgColor="bg-gray-50">
             {waModalData && (
@@ -224,6 +260,83 @@ const AdminPackDetalle = () => {
           </span>
           <Package size={16} className="text-purple-600" />
           <span className="text-sm font-bold text-gray-900 truncate flex-1">{pack.packNombre}</span>
+        </div>
+
+        {/* FT-098: vigencia visible y extensión auditada */}
+        <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-3">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <h3 className="text-[11px] font-black text-gray-700 uppercase tracking-wider">Vigencia</h3>
+            <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
+              vigencia.tono === 'rose' ? 'bg-rose-100 text-rose-700'
+                : vigencia.tono === 'amber' ? 'bg-amber-100 text-amber-800'
+                  : vigencia.tono === 'emerald' ? 'bg-emerald-100 text-emerald-700'
+                    : 'bg-gray-100 text-gray-600'
+            }`}>
+              {vigencia.texto || 'Sin vencimiento'}
+            </span>
+          </div>
+          <p className="text-[11px] text-gray-600">
+            Vence: <span className="font-bold">{formatearVencimientoCorto(pack) || '—'}</span>
+          </p>
+          {pack.estadoPago === 'Aprobado' && pack.estado !== 'completado' && pack.estado !== 'cancelado' && (
+            <div className="mt-2" aria-busy={guardandoExtension}>
+              {!mostrarExtension ? (
+                <button
+                  type="button"
+                  onClick={handleExtenderVigencia}
+                  className="inline-flex items-center min-h-[44px] rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+                >
+                  Extender vigencia
+                </button>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-2">
+                    <label className="w-24 text-[10px] font-bold text-gray-600">
+                      Días
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="1"
+                        max="365"
+                        value={diasExtension}
+                        onChange={(e) => setDiasExtension(e.target.value)}
+                        className="mt-1 w-full min-h-[44px] rounded-lg border border-gray-200 px-2 py-2 text-sm text-gray-900"
+                      />
+                    </label>
+                    <label className="flex-1 min-w-[160px] text-[10px] font-bold text-gray-600">
+                      Motivo
+                      <input
+                        type="text"
+                        maxLength={300}
+                        value={motivoExtension}
+                        onChange={(e) => setMotivoExtension(e.target.value)}
+                        placeholder="Ej. sesión agendada dentro de la vigencia"
+                        className="mt-1 w-full min-h-[44px] rounded-lg border border-gray-200 px-2 py-2 text-sm text-gray-900"
+                      />
+                    </label>
+                  </div>
+                  <p className="text-[10px] text-gray-500">Entre 1 y 365 días. Queda registrado en la auditoría.</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleExtenderVigencia}
+                      disabled={guardandoExtension}
+                      className="inline-flex items-center min-h-[44px] rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      {guardandoExtension ? 'Guardando…' : 'Confirmar extensión'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setMostrarExtension(false); setMotivoExtension(''); }}
+                      className="inline-flex items-center min-h-[44px] rounded-lg bg-gray-100 px-4 py-2 text-xs font-bold text-gray-700 hover:bg-gray-200"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Estudiante */}

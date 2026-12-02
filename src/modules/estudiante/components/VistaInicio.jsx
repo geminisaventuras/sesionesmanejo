@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { AppContext } from '../../../context/AppContextValue';
 import { BookOpen, Package, GraduationCap, Compass, Zap, Bike } from 'lucide-react';
 import { etiquetaEstadoMovilidad, resumenMovilidad } from '../utils/movilidadEstudiante';
+import { PackVigenciaAviso } from './PackVigencia';
 
 export function VistaInicio({
   onNavigate,
@@ -26,7 +27,8 @@ export function VistaInicio({
 
   const tieneServiciosActivos = 
     (metricas?.totales?.activos || 0) > 0 ||
-    (metricas?.totales?.pendientes || 0) > 0;
+    (metricas?.totales?.pendientes || 0) > 0 ||
+    (metricas?.totales?.vencidos || 0) > 0;
 
   const curso = reservaActual ? (cursos || []).find(c => String(c.id) === String(reservaActual.cursoId)) : null;
   const tieneSesionAprobada = reservaActual?.estadoPago === 'Aprobado';
@@ -116,6 +118,8 @@ export function VistaInicio({
 
         {resumenCinta}
 
+        <PackVigenciaAviso pack={packExistente} />
+
         {tarjetaMovilidad}
 
         <div>
@@ -177,6 +181,8 @@ export function VistaInicio({
       </div>
 
       {resumenCinta}
+
+      <PackVigenciaAviso pack={packExistente} />
 
       {tarjetaMovilidad}
 

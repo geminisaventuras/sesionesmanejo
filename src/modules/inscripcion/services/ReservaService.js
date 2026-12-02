@@ -18,6 +18,13 @@ import { obtenerFechaVenezuela } from '../../shared/utils/zonahoraria';
 import { evaluarSlotPasado, fechaVetHoy } from '../../shared/utils/reservaHelpers.js';
 import { emitirEvento } from '../../shared/services/NotificacionesEventos';
 import { normalizarDatosPersonales } from '../../shared/utils/textoHelpers';
+import {
+  DIAS_GRACIA_PACK,
+  aMsVencimiento,
+  calcularGraciaHastaMs,
+  debeDarGraciaPorVencimiento,
+  vencimientoEfectivoMs
+} from '../../shared/utils/packVigencia';
 
 const appId = 'motoescuela-pro-v1';
 
@@ -1240,9 +1247,7 @@ export const ReservaService = {
           pagoRef: packData.pagoRef || null,
           subReservas,
           origen: packData.origen || 'pack-publico',
-          createdAt: serverTimestamp(),
-          
-          createdAt: Timestamp.now()
+          createdAt: serverTimestamp()
         };
 
         transaction.set(maestraRef, datosMaestra);
@@ -1309,7 +1314,6 @@ export const ReservaService = {
           pagoCedula: packData.pagoCedula || null,
           pagoRef: packData.pagoRef || null,
           id: childRef.id,
-          createdAt: Timestamp.now(),
           estadoPago: 'Pendiente',
           estadoCurso: 'Pendiente',
           precio: precioEqConRecargo,
@@ -1511,8 +1515,8 @@ export const ReservaService = {
           throw new Error('El pack no tiene el pago aprobado.');
         }
 
-        const vencimientoMs = maestra.vencimiento?.toMillis?.() || 0;
-        if (vencimientoMs > 0 && vencimientoMs < Date.now()) {
+        const vencimientoEfectivo = vencimientoEfectivoMs(maestra);
+        if (vencimientoEfectivo > 0 && vencimientoEfectivo < Date.now()) {
           throw new Error('El pack está vencido. Contacta al administrador.');
         }
 
@@ -1705,7 +1709,6 @@ export const ReservaService = {
           pagoCedula: maestra.pagoCedula || null,
           pagoRef: maestra.pagoRef || null,
           id: childRef.id,
-          createdAt: Timestamp.now(),
           estadoPago: 'Aprobado', // ya pagó el pack
           estadoCurso: 'Pendiente',
           precio: precioConRecargo,
@@ -2399,6 +2402,89 @@ export const ReservaService = {
   },
 
   // -------------------------------------------------
+  // PACK COMERCIAL — FT-098
+  // Extiende la vigencia de un pack desde el admin y deja auditoría
+  // append-only en el mismo batch. No toca montos ni pagos.
+  // -------------------------------------------------
+  async extenderVigenciaPack(packReservaId, { dias, motivo, actorId } = {}) {
+    if (!packReservaId) {
+      return { success: false, error: { code: 'invalid-args', message: 'Falta el pack' } };
+    }
+    const diasNum = Number(dias);
+    if (!Number.isInteger(diasNum) || diasNum < 1 || diasNum > 365) {
+      return { success: false, error: { code: 'invalid-dias', message: 'Indica entre 1 y 365 días' } };
+    }
+    const motivoLimpio = String(motivo || '').trim().slice(0, 300);
+    if (motivoLimpio.length < 3) {
+      return { success: false, error: { code: 'invalid-motivo', message: 'Escribe el motivo de la extensión' } };
+    }
+
+    try {
+      const packRef = doc(db, 'artifacts', appId, 'public', 'data', 'reservasPack', packReservaId);
+      const auditRef = doc(collection(db, 'auditoriaPacks'));
+      const actor = auth.currentUser?.uid || null;
+
+      const resultado = await runTransaction(db, async (transaction) => {
+        const packSnap = await transaction.get(packRef);
+        if (!packSnap.exists()) {
+          return { success: false, error: { code: 'not-found', message: 'Pack no encontrado' } };
+        }
+        const pack = packSnap.data();
+        if (pack.estadoPago !== 'Aprobado') {
+          return { success: false, error: { code: 'pack-no-aprobado', message: 'El pack no tiene el pago aprobado' } };
+        }
+        if (pack.estado === 'completado') {
+          return { success: false, error: { code: 'pack-completado', message: 'El pack ya está completado; no se puede reactivar' } };
+        }
+        if (pack.estado === 'cancelado' || pack.estadoPago === 'Cancelado') {
+          return { success: false, error: { code: 'pack-cancelado', message: 'El pack está cancelado; no se puede reactivar' } };
+        }
+
+        const ahora = Date.now();
+        const baseMs = Math.max(vencimientoEfectivoMs(pack), ahora);
+        const nuevoVencimiento = Timestamp.fromMillis(baseMs + diasNum * 24 * 60 * 60 * 1000);
+        const estadoAnterior = pack.estado || null;
+
+        transaction.update(packRef, {
+          vencimiento: nuevoVencimiento,
+          estado: 'activo'
+        });
+        transaction.set(auditRef, {
+          packReservaId: String(packReservaId),
+          tipo: 'extension_vigencia',
+          autorId: String(actor || ''),
+          motivo: motivoLimpio,
+          dias: diasNum,
+          antes: {
+            vencimiento: pack.vencimiento || null,
+            graciaHasta: pack.graciaHasta || null,
+            estado: estadoAnterior
+          },
+          despues: {
+            vencimiento: nuevoVencimiento,
+            estado: 'activo'
+          },
+          inmutable: true,
+          createdAt: Timestamp.now()
+        });
+
+        return {
+          success: true,
+          data: {
+            vencimientoMs: nuevoVencimiento.toMillis(),
+            dias: diasNum
+          }
+        };
+      });
+
+      return resultado;
+    } catch (error) {
+      console.error('[extenderVigenciaPack] Error:', error?.code || error?.message);
+      return { success: false, error: { code: error.code || 'transaction-failed', message: error.message } };
+    }
+  },
+
+  // -------------------------------------------------
   // PACK COMERCIAL — Fase 5.2
   // Avanza la maestra cuando el curso actual del pack se completa.
   // Idempotente. Lo llaman instructor (fire-and-forget) y estudiante (reparación).
@@ -2410,86 +2496,115 @@ export const ReservaService = {
 
     try {
       const maestraRef = doc(db, 'artifacts', appId, 'public', 'data', 'reservasPack', packReservaId);
-      const maestraSnap = await getDoc(maestraRef);
-      if (!maestraSnap.exists()) {
-        return { success: false, error: { code: 'not-found', message: 'Pack no encontrado' } };
-      }
-      const maestra = maestraSnap.data();
-      // Bloqueo por estadoPago (allowlist).
-      // El rechazo es reversible (ver Test B), pero hasta que el admin re-apruebe
-      // no se debe avanzar el pack. Corta temprano para no ensuciar logs.
-      if (maestra.estadoPago !== 'Aprobado') {
-        console.log('[avanzarPack] omitido: estadoPago no aprobado →', maestra.estadoPago);
-        return { success: true, skipped: true, reason: 'estadoPago-no-aprobado' };
-      }
-
-      // Idempotencia 1: cursoActual desactualizado → no-op
-      if (maestra.cursoActual !== cursoActualIndex) {
-        console.log('[avanzarPack] omitido: cursoActual desactualizado');
-        return { success: true, skipped: true, reason: 'cursoActual-desactualizado' };
-      }
-
-      // Idempotencia 2: la subReserva actual debe apuntar a la child recibida
-      const subActual = (maestra.subReservas || [])[cursoActualIndex];
-      if (!subActual || String(subActual.reservaId) !== String(childId)) {
-        console.log('[avanzarPack] omitido: childId no coincide con subReservas[actual]');
-        return { success: true, skipped: true, reason: 'childId-no-coincide' };
-      }
-
-      // Idempotencia 3: la subReserva ya fue avanzada
-      if (subActual.estado === 'completado') {
-        console.log('[avanzarPack] omitido: subReserva ya completada');
-        return { success: true, skipped: true, reason: 'ya-completado' };
-      }
-
-      // Validar que la child esté Aprobada
       const childRef = doc(db, 'artifacts', appId, 'public', 'data', 'reservas', childId);
-      const childSnap = await getDoc(childRef);
-      if (!childSnap.exists()) {
-        return { success: false, error: { code: 'child-not-found' } };
-      }
-      if (childSnap.data().estadoCurso !== 'Aprobado') {
-        return { success: false, error: { code: 'child-no-aprobado', message: 'La reserva hija no está Aprobada' } };
-      }
 
-      // Pack vencido: no avanzar, marcar como vencido
-      const vencimientoMs = maestra.vencimiento?.toMillis?.() || 0;
-      if (vencimientoMs > 0 && vencimientoMs < Date.now()) {
-        await updateDoc(maestraRef, { estado: 'vencido' });
-        console.log('[avanzarPack] pack vencido, marcado como vencido');
-        return { success: true, skipped: true, reason: 'pack-vencido' };
-      }
+      return await runTransaction(db, async (transaction) => {
+        const maestraSnap = await transaction.get(maestraRef);
+        if (!maestraSnap.exists()) {
+          return { success: false, error: { code: 'not-found', message: 'Pack no encontrado' } };
+        }
+        const maestra = maestraSnap.data();
+        // Bloqueo por estadoPago (allowlist).
+        // El rechazo es reversible (ver Test B), pero hasta que el admin re-apruebe
+        // no se debe avanzar el pack. Corta temprano para no ensuciar logs.
+        if (maestra.estadoPago !== 'Aprobado') {
+          console.log('[avanzarPack] omitido: estadoPago no aprobado →', maestra.estadoPago);
+          return { success: true, skipped: true, reason: 'estadoPago-no-aprobado' };
+        }
 
-      // Construir subReservas actualizado
-      const subReservas = [...(maestra.subReservas || [])];
-      subReservas[cursoActualIndex] = {
-        ...subReservas[cursoActualIndex],
-        estado: 'completado'
-      };
+        // Idempotencia 1: cursoActual desactualizado → no-op
+        if (maestra.cursoActual !== cursoActualIndex) {
+          console.log('[avanzarPack] omitido: cursoActual desactualizado');
+          return { success: true, skipped: true, reason: 'cursoActual-desactualizado' };
+        }
 
-      const esUltimoCurso = cursoActualIndex >= subReservas.length - 1;
+        // Idempotencia 2: la subReserva actual debe apuntar a la child recibida
+        const subActual = (maestra.subReservas || [])[cursoActualIndex];
+        if (!subActual || String(subActual.reservaId) !== String(childId)) {
+          console.log('[avanzarPack] omitido: childId no coincide con subReservas[actual]');
+          return { success: true, skipped: true, reason: 'childId-no-coincide' };
+        }
 
-      if (esUltimoCurso) {
-        await updateDoc(maestraRef, {
-          subReservas,
+        // Idempotencia 3: la subReserva ya fue avanzada
+        if (subActual.estado === 'completado') {
+          console.log('[avanzarPack] omitido: subReserva ya completada');
+          return { success: true, skipped: true, reason: 'ya-completado' };
+        }
+
+        // Validar que la child esté Aprobada (lectura antes de cualquier write).
+        const childSnap = await transaction.get(childRef);
+        if (!childSnap.exists()) {
+          return { success: false, error: { code: 'child-not-found' } };
+        }
+        if (childSnap.data().estadoCurso !== 'Aprobado') {
+          return { success: false, error: { code: 'child-no-aprobado', message: 'La reserva hija no está Aprobada' } };
+        }
+
+        // ADR-028: la sesión se agendó dentro de la vigencia y cae después
+        // del vencimiento; se respeta extendiendo la vigencia al completarla.
+        const child = childSnap.data();
+        const ahoraMs = Date.now();
+        const vencimientoMs = aMsVencimiento(maestra.vencimiento);
+        const agendadoEnMs = aMsVencimiento(child.createdAt);
+        const fechasSesionMs = [aMsVencimiento(child.fecha), aMsVencimiento(child.fecha2)]
+          .filter((ms) => ms > 0);
+        let nuevoVencimientoMs = 0;
+
+        if (vencimientoMs > 0 && vencimientoMs < ahoraMs) {
+          const darGracia = debeDarGraciaPorVencimiento({
+            agendadoEnMs,
+            vencimientoMs,
+            fechasSesionMs
+          });
+          if (!darGracia) {
+            transaction.update(maestraRef, { estado: 'vencido' });
+            console.log('[avanzarPack] pack vencido, marcado como vencido');
+            return { success: true, skipped: true, reason: 'pack-vencido' };
+          }
+          // ADR-030: tope de 90 días para la gracia del tutor (regla Firestore).
+          const diasConfigurados = Number(maestra.packSnapshot?.vencimientoDias) || DIAS_GRACIA_PACK;
+          const diasVigencia = Math.min(Math.max(diasConfigurados, DIAS_GRACIA_PACK), 90);
+          nuevoVencimientoMs = calcularGraciaHastaMs(ahoraMs, diasVigencia);
+          console.log('[avanzarPack] sesión agendada en vigencia: vencimiento extendido a', new Date(nuevoVencimientoMs).toISOString());
+        }
+
+        // Construir subReservas actualizado
+        const subReservas = [...(maestra.subReservas || [])];
+        subReservas[cursoActualIndex] = {
+          ...subReservas[cursoActualIndex],
           estado: 'completado'
-        });
-        console.log('[avanzarPack] pack completado al 100%');
-        return { success: true, completado: true };
-      }
+        };
 
-      // Activar el siguiente curso
-      subReservas[cursoActualIndex + 1] = {
-        ...subReservas[cursoActualIndex + 1],
-        estado: 'activo'
-      };
+        const esUltimoCurso = cursoActualIndex >= subReservas.length - 1;
 
-      await updateDoc(maestraRef, {
-        subReservas,
-        cursoActual: cursoActualIndex + 1
+        if (esUltimoCurso) {
+          transaction.update(maestraRef, {
+            subReservas,
+            estado: 'completado'
+          });
+          console.log('[avanzarPack] pack completado al 100%');
+          return { success: true, completado: true };
+        }
+
+        // Activar el siguiente curso
+        subReservas[cursoActualIndex + 1] = {
+          ...subReservas[cursoActualIndex + 1],
+          estado: 'activo'
+        };
+
+        const actualizacion = {
+          subReservas,
+          cursoActual: cursoActualIndex + 1,
+          estado: 'activo'
+        };
+        if (nuevoVencimientoMs > 0) {
+          actualizacion.vencimiento = Timestamp.fromMillis(nuevoVencimientoMs);
+        }
+
+        transaction.update(maestraRef, actualizacion);
+        console.log('[avanzarPack] pack avanzado al curso', cursoActualIndex + 1);
+        return { success: true, nuevoCursoActual: cursoActualIndex + 1, vencimientoMs: nuevoVencimientoMs || null };
       });
-      console.log('[avanzarPack] pack avanzado al curso', cursoActualIndex + 1);
-      return { success: true, nuevoCursoActual: cursoActualIndex + 1 };
     } catch (error) {
       console.error('[avanzarPackTrasCompletarCurso] Error:', error);
       return { success: false, error: { code: error.code, message: error.message } };

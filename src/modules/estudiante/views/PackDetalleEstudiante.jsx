@@ -9,6 +9,7 @@ import { Spinner } from '../../../components/UI';
 import AppShell from '../../shared/components/AppShell';
 import DashboardHeader from '../../shared/components/DashboardHeader';
 import DashboardFooter from '../../shared/components/DashboardFooter';
+import { PackVigenciaAviso, PackVigenciaBadge } from '../components/PackVigencia';
 import {
   Package, Check, Lock, Clock, Calendar, MapPin, BookOpen, Award, Info, Bike,
   Activity, Compass, Library, FileText, Settings, User
@@ -166,10 +167,12 @@ const estadoBadgeClass = {
     <AppShell header={header} footer={footer} bgColor="bg-gray-50">
       <div className="p-4 space-y-4">
 
+        <PackVigenciaAviso pack={pack} />
+
         {/* Resumen del pack */}
         <div className="bg-gradient-to-br from-purple-600 to-indigo-700 rounded-3xl shadow-xl overflow-hidden text-white">
           <div className="p-5">
-            <div className="flex items-start justify-between gap-3 mb-4">
+            <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
               <div className="flex items-center gap-2 min-w-0">
                 <Package size={26} className="flex-shrink-0" />
                 <div className="min-w-0">
@@ -177,9 +180,12 @@ const estadoBadgeClass = {
                   <h2 className="text-xl font-black truncate">{pack.packNombre || 'Pack'}</h2>
                 </div>
               </div>
-              <span className={`text-[10px] font-black uppercase px-2 py-1 rounded flex-shrink-0 ${estadoBadgeClass}`}>
-  {estadoPago}
-</span>
+              <div className="flex flex-wrap items-center gap-1">
+                <span className={`text-[10px] font-black uppercase px-2 py-1 rounded ${estadoBadgeClass}`}>
+                  {estadoPago}
+                </span>
+                <PackVigenciaBadge pack={pack} />
+              </div>
             </div>
 
             <div className="mb-4">

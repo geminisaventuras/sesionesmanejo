@@ -97,6 +97,12 @@ export default function ReservasHomeRow({ item, mostrarMotivo = false, onClick, 
             <span className="font-bold text-amber-700">{item.horasPendientes} h pendientes</span>
           )}
           {item.enCurso && <span className="font-bold text-emerald-700">En curso</span>}
+          {item.vigencia === 'vencido' && (
+            <span className="font-bold text-rose-700">Vencido{item.vigenciaFecha ? ` · ${item.vigenciaFecha}` : ''}</span>
+          )}
+          {item.vigencia === 'por_vencer' && (
+            <span className="font-bold text-amber-700">{item.vigenciaTexto}</span>
+          )}
         </span>
 
         {mostrarMotivo && item.motivo && (

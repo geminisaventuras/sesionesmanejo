@@ -22,6 +22,7 @@ import { VistaServicios } from '../components/VistaServicios';
 import { VistaHistorial } from '../components/VistaHistorial';
 import { useMetricasUsuario } from '../../../hooks/useMetricasUsuario';
 import { VistaPacks } from '../components/VistaPacks';
+import { PackVigenciaAviso } from '../components/PackVigencia';
 import { crearFlowId } from '../../inscripcion/hooks/useInscripcionState';
 import { MovilidadService } from '../../inscripcion/services/MovilidadService';
 import { diaDeSolicitud, horaInicioDesdeHorario } from '../../inscripcion/utils/movilidadHelpers';
@@ -610,7 +611,9 @@ export function EstudiantePanel() {
           return (
             <div
               key={`pack-${packExistente.id}`}
-              className="bg-gradient-to-br from-purple-600 to-indigo-700 rounded-3xl shadow-xl overflow-hidden text-white">
+              className="space-y-2">
+              <PackVigenciaAviso pack={packExistente} />
+              <div className="bg-gradient-to-br from-purple-600 to-indigo-700 rounded-3xl shadow-xl overflow-hidden text-white">
               <div className="p-4">
                 <div className="flex items-center justify-between gap-3 mb-3">
                   <div className="flex items-center gap-2 min-w-0">
@@ -696,6 +699,7 @@ export function EstudiantePanel() {
                     </button>
                   )}
                 </div>
+              </div>
               </div>
             </div>
           );

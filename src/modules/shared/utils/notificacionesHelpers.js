@@ -39,6 +39,8 @@ export const TIPOS_EVENTO = [
   'deuda_proveedor',
   'movilidad_solicitud',
   'movilidad_asignada',
+  'pack_por_vencer',
+  'pack_vencido',
   'sistema_prueba',
 ];
 
@@ -204,6 +206,8 @@ const CATEGORIA_POR_TIPO = {
   deuda_proveedor: 'finanzas',
   movilidad_solicitud: 'movilidad',
   movilidad_asignada: 'movilidad',
+  pack_por_vencer: 'reservas',
+  pack_vencido: 'reservas',
   sistema_prueba: 'sistema',
 };
 
@@ -225,6 +229,8 @@ const TITULO_POR_TIPO = {
   deuda_proveedor: 'Deuda actualizada',
   movilidad_solicitud: 'Solicitud de movilidad',
   movilidad_asignada: 'Movilidad asignada',
+  pack_por_vencer: 'Pack por vencer',
+  pack_vencido: 'Pack vencido',
   sistema_prueba: 'Prueba de alertas',
 };
 
@@ -423,6 +429,26 @@ const PLANTILLAS = {
     admin: {
       categoria: 'movilidad', prioridad: 'media', titulo: 'Movilidad asignada',
       cuerpo: 'Se asignó una solicitud de movilidad.', ruta: '/admin/config/movilidad', sonido: false,
+    },
+  },
+  pack_por_vencer: {
+    estudiante: {
+      categoria: 'reservas', prioridad: 'alta', titulo: 'Tu pack está por vencer',
+      cuerpo: 'Agenda tus sesiones pendientes antes del vencimiento del pack.', ruta: '/mi-pack/', sonido: true,
+    },
+    admin: {
+      categoria: 'reservas', prioridad: 'media', titulo: 'Pack por vencer',
+      cuerpo: 'Un pack de estudiante vence en los próximos días.', ruta: '/admin/reservas', sonido: false,
+    },
+  },
+  pack_vencido: {
+    estudiante: {
+      categoria: 'reservas', prioridad: 'alta', titulo: 'Tu pack venció',
+      cuerpo: 'El pack venció. Tus sesiones pagadas siguen registradas; contacta a soporte.', ruta: '/mi-pack/', sonido: true,
+    },
+    admin: {
+      categoria: 'reservas', prioridad: 'alta', titulo: 'Pack vencido',
+      cuerpo: 'Un pack de estudiante venció con sesiones pendientes.', ruta: '/admin/reservas', sonido: true,
     },
   },
   sistema_prueba: {

@@ -10,6 +10,7 @@ import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firesto
 import { db } from '../../../firebase';
 import { getEstadoLogico } from '../../shared/utils/estadoHelpers';
 import { formatearFechaNacimiento } from '../../shared/utils/fechaNacimiento';
+import { etiquetaVigenciaPack } from '../../shared/utils/packVigencia';
 
 const APP_ID = 'motoescuela-pro-v1';
 
@@ -189,10 +190,23 @@ export default function AdminUsuarioDetalle() {
           {historialFiltrado.map(item => {
             if (item.tipo === 'pack') {
               const p = item.data;
+              const vigencia = etiquetaVigenciaPack(p);
               return (
-                <div key={p.id} onClick={() => navigate(`/admin/pack/${p.id}`, { state: { from: `/admin/usuario/${uid}` } })} className="flex justify-between items-center text-xs border-b border-gray-50 pb-2 cursor-pointer hover:bg-gray-50">
-                  <div className="flex items-center gap-2"><Package size={14} className="text-purple-500"/><span className="font-medium text-gray-800">{String(p.packNombre || 'Pack')}</span></div>
-                  <span className="font-bold text-gray-900">${Number(p.precioTotalCongelado || 0).toFixed(2)}</span>
+                <div key={p.id} onClick={() => navigate(`/admin/pack/${p.id}`, { state: { from: `/admin/usuario/${uid}` } })} className="flex flex-wrap justify-between items-center gap-2 text-xs border-b border-gray-50 pb-2 cursor-pointer hover:bg-gray-50">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <Package size={14} className="text-purple-500 flex-shrink-0"/>
+                    <span className="font-medium text-gray-800 truncate">{String(p.packNombre || 'Pack')}</span>
+                    {(vigencia.estado === 'por_vencer' || vigencia.estado === 'vencido') && (
+                      <span className={`text-[10px] font-black uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                        vigencia.tono === 'rose' ? 'bg-rose-100 text-rose-700'
+                          : vigencia.tono === 'amber' ? 'bg-amber-100 text-amber-800'
+                            : 'bg-emerald-100 text-emerald-700'
+                      }`}>
+                        {vigencia.texto}
+                      </span>
+                    )}
+                  </div>
+                  <span className="font-bold text-gray-900 shrink-0">${Number(p.precioTotalCongelado || 0).toFixed(2)}</span>
                 </div>
               );
             }
