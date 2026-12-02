@@ -220,6 +220,8 @@ export function distanciaMovilidadKm(pin, sede) {
 export function puedeOperarMovilidad(user) {
   if (!user) return false;
   if (user.role === 'admin' || user.role === 'movilidad') return true;
+  if (Array.isArray(user.roles) && user.roles.includes('movilidad')) return true;
+  if (user.capacidades?.movilidad === true) return true;
   return user.data?.capacidades?.movilidad === true;
 }
 

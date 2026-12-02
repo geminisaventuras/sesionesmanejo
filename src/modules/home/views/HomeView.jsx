@@ -6,6 +6,7 @@ import { Calendar, ArrowRight, User, Lock, MessageCircle, LogOut, BookOpen, Pack
 import AppShell from '../../shared/components/AppShell';
 import LegalFooter from '../../shared/components/LegalFooter';
 import { crearFlowId } from '../../inscripcion/hooks/useInscripcionState';
+import { rutaInicioStaff } from '../../shared/utils/rolesUsuario';
 
 const HomeView = () => {
   const navigate = useNavigate();
@@ -98,15 +99,7 @@ const HomeView = () => {
             </button>
 
             {user ? (
-              <button onClick={() => {
-                switch(user.role) {
-                  case 'admin': navigate('/dashboard'); break;
-                  case 'instructor': navigate('/instructor'); break;
-                  case 'proveedor': navigate('/proveedor'); break;
-                  case 'estudiante': navigate('/portal-reservas'); break;
-                  default: navigate('/login');
-                }
-              }} className="bg-white py-3 px-3 rounded-2xl flex flex-row items-center justify-center gap-2 shadow-sm border border-gray-100 hover:shadow-md hover:border-blue-200 transition-all active:scale-[0.98]">
+              <button onClick={() => navigate(rutaInicioStaff(user))} className="bg-white py-3 px-3 rounded-2xl flex flex-row items-center justify-center gap-2 shadow-sm border border-gray-100 hover:shadow-md hover:border-blue-200 transition-all active:scale-[0.98]">
                 <User size={18} className="text-blue-600" />
                 <span className="font-bold text-xs text-gray-900">Mi Panel</span>
               </button>

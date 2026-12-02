@@ -18,10 +18,12 @@ import { getProximaClase } from '../../shared/utils/reservaHelpers';
 import FinanzasTab from '../components/FinanzasTab';
 import PerfilTab from '../components/PerfilTab';
 import DisponibilidadTab from '../components/DisponibilidadTab';
+import { useSincronizarPanel } from '../../shared/hooks/useSincronizarPanel';
 
 export default function InstructorPanel() {
   const { user, saveInstructor, showToast, logoutUser, cursos: cursosGlobal, horarios: horariosGlobal, sedes: sedesGlobal, notifications } = useContext(AppContext);
   const navigate = useNavigate();
+  useSincronizarPanel('instructor');
   const cursos = cursosGlobal || [];
   const horarios = horariosGlobal || [];
   const sedes = sedesGlobal || [];
@@ -75,7 +77,7 @@ export default function InstructorPanel() {
         { id: 'disponibilidad', icon: Calendar, label: 'Disponibilidad' },
         { id: 'finanzas', icon: Wallet, label: 'Finanzas' },
         { id: 'config', icon: Settings, label: 'Perfil' },
-        ...(user?.data?.capacidades?.movilidad === true
+        ...(user?.capacidades?.movilidad === true || user?.data?.capacidades?.movilidad === true
           ? [{ id: 'movilidad', icon: Bike, label: 'Movilidad' }]
           : [])
       ]}
@@ -147,7 +149,16 @@ export default function InstructorPanel() {
           )}
 
           {tab === 'finanzas' && (
-                       <FinanzasTab reservas={misReservas} cursos={cursos} user={user} />
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => navigate('/finanzas?rol=instructor')}
+                className="w-full rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-left text-[11px] font-black text-blue-700 hover:bg-blue-100"
+              >
+                Abrir centro financiero unificado
+              </button>
+              <FinanzasTab reservas={misReservas} cursos={cursos} user={user} />
+            </div>
           )}
 
           {tab === 'disponibilidad' && (

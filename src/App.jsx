@@ -7,6 +7,13 @@ import { Spinner } from './components/UI';
 import PwaUpdatePrompt from './components/PwaUpdatePrompt';
 import InstructorPanel from './modules/instructor/views/InstructorPanel';
 import { puedeOperarMovilidad } from './modules/inscripcion/utils/movilidadHelpers';
+import {
+  destinoSinPermiso,
+  panelesDisponibles,
+  puedeVerFinanzas,
+  rutaInicioStaff,
+  tieneRol,
+} from './modules/shared/utils/rolesUsuario';
 // Lazy loading de todas las vistas
 const HomeView = React.lazy(() => import('./modules/home/views/HomeView'));
 const AsistenteFlotante = React.lazy(() => import('./modules/public/components/asistente/AsistenteFlotante'));
@@ -68,6 +75,8 @@ const CorregirPagoView = React.lazy(() => import('./modules/shared/views/Corregi
 const NotificacionesView = React.lazy(() => import('./modules/shared/views/NotificacionesView'));
 const AlertasAjustesView = React.lazy(() => import('./modules/shared/views/AlertasAjustesView'));
 const MovilidadPanel = React.lazy(() => import('./modules/movilidad/views/MovilidadPanel'));
+const HubView = React.lazy(() => import('./modules/shared/views/HubView'));
+const FinanceCenterView = React.lazy(() => import('./modules/shared/views/FinanceCenterView'));
 // Fallback de carga
 const PageLoader = () => (
   <div className="min-h-screen flex items-center justify-center bg-gray-100">
@@ -78,18 +87,41 @@ const PageLoader = () => (
 const ProtectedRoute = ({ children, allowedRoles }) => {
   const { user } = useContext(AppContext);
   const { showToast } = useToast();
+  const rolesKey = allowedRoles.join('|');
+  const permitido = (usuario) => allowedRoles.some((rol) => tieneRol(usuario, rol));
 
   React.useEffect(() => {
     if (!user) {
       showToast('Debes iniciar sesión para acceder a esta página.', 'error');
-    } else if (!allowedRoles.includes(user.role)) {
+    } else if (!permitido(user)) {
       showToast('No tienes permisos para acceder a esta sección.', 'error');
     }
-  }, [user, allowedRoles, showToast]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, rolesKey, showToast]);
 
   if (!user) return <Navigate to="/login" replace />;
-  if (!allowedRoles.includes(user.role)) return <Navigate to="/" replace />;
+  if (!permitido(user)) return <Navigate to={destinoSinPermiso(user)} replace />;
 
+  return children;
+};
+
+// FT-073: hub solo para staff con al menos un panel; admin y estudiante vuelven a su flujo.
+const HubRoute = ({ children }) => {
+  const { user } = useContext(AppContext);
+  if (!user) return <Navigate to="/login" replace />;
+  if (panelesDisponibles(user).length === 0) {
+    return <Navigate to={rutaInicioStaff(user)} replace />;
+  }
+  return children;
+};
+
+// FT-100: finanzas solo para tutor/proveedor; el resto vuelve a su flujo.
+const FinanzasRoute = ({ children }) => {
+  const { user } = useContext(AppContext);
+  if (!user) return <Navigate to="/login" replace />;
+  if (!puedeVerFinanzas(user)) {
+    return <Navigate to={rutaInicioStaff(user)} replace />;
+  }
   return children;
 };
 
@@ -104,7 +136,7 @@ const MovilidadRoute = ({ children }) => {
   }, [user, showToast]);
 
   if (!user) return <Navigate to="/login" replace />;
-  if (!puedeOperarMovilidad(user)) return <Navigate to="/" replace />;
+  if (!puedeOperarMovilidad(user)) return <Navigate to={destinoSinPermiso(user)} replace />;
   return children;
 };
 
@@ -141,6 +173,18 @@ function App() {
           
           <Route path="/test-bloques" element={<TestBloquesView />} />
           <Route path="/test-datepicker" element={<TestDatePicker />} />
+
+          {/* Hub y finanzas unificadas (solo staff: tutor, proveedor, movilidad) */}
+          <Route path="/hub" element={
+            <HubRoute>
+              <HubView />
+            </HubRoute>
+          } />
+          <Route path="/finanzas" element={
+            <FinanzasRoute>
+              <FinanceCenterView />
+            </FinanzasRoute>
+          } />
 
           {/* Panel del estudiante */}
                <Route path="/portal-reservas" element={

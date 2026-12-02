@@ -3,25 +3,27 @@ import { useState, useEffect, useCallback } from 'react';
 import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { AuthService } from '../services/AuthService';
+import {
+  construirPerfilStaff,
+  guardarPanelActivo,
+  normalizarPanel,
+} from '../modules/shared/utils/rolesUsuario';
 
 const APP_ID = 'motoescuela-pro-v1';
 const BASE_PATH = ['artifacts', APP_ID, 'public', 'data'];
 
-// FT-058: un instructor/proveedor con ficha activa en el roster de movilidad
-// conserva su rol y recibe la capacidad para entrar al panel sin otra cuenta.
-async function conCapacidadMovilidad(basePath, uid, data) {
+const TOAST_STAFF_INACTIVO =
+  'Tu cuenta de instructor/proveedor/prestador de movilidad está inactiva';
+
+// FT-073: el perfil de staff se construye con los tres documentos por UID.
+// Una lectura sin permiso o un documento ausente equivale a "no existe".
+async function leerDocStaff(basePath, coleccion, uid) {
   try {
-    const movSnap = await getDoc(doc(db, basePath, 'prestadoresMovilidad', uid));
-    if (movSnap.exists() && movSnap.data().activo !== false) {
-      return {
-        ...data,
-        capacidades: { ...(data.capacidades || {}), movilidad: true },
-      };
-    }
+    const snap = await getDoc(doc(db, basePath, coleccion, uid));
+    return snap.exists() ? { id: snap.id, ...snap.data() } : null;
   } catch {
-    // Sin roster o sin permiso de lectura: se conserva el perfil tal cual.
+    return null;
   }
-  return data;
 }
 
 export function useAuthProvider(showToast) {
@@ -47,43 +49,29 @@ export function useAuthProvider(showToast) {
         return;
       }
 
-      // Rol de staff por UID (docId = uid). No se consulta por email para
-      // evitar list/query sobre documentos privados con PII.
-      const instSnap = await getDoc(doc(db, basePath, 'instructores', currentUser.uid));
-      if (instSnap.exists()) {
-        const instData = { id: instSnap.id, ...instSnap.data() };
-        if (!instData.activo) {
-          setUser(null);
-          showToast('Tu cuenta de instructor está inactiva', 'error');
-          return;
-        }
-        setUser({ role: 'instructor', data: await conCapacidadMovilidad(basePath, currentUser.uid, instData), uid: currentUser.uid });
-        return;
-      }
+      // FT-073: identidad multirol solo para staff. Los tres documentos se leen
+      // por UID en paralelo (sin list/query ni PII) y el helper resuelve
+      // roles[], perfiles y panelActivo sin tocar admin ni estudiante.
+      const [instructor, proveedor, movilidad] = await Promise.all([
+        leerDocStaff(basePath, 'instructores', currentUser.uid),
+        leerDocStaff(basePath, 'proveedores', currentUser.uid),
+        leerDocStaff(basePath, 'prestadoresMovilidad', currentUser.uid),
+      ]);
 
-      const provSnap = await getDoc(doc(db, basePath, 'proveedores', currentUser.uid));
-      if (provSnap.exists()) {
-        const provData = { id: provSnap.id, ...provSnap.data() };
-        if (!provData.activo) {
+      if (instructor || proveedor || movilidad) {
+        const result = construirPerfilStaff({
+          uid: currentUser.uid,
+          instructor,
+          proveedor,
+          movilidad,
+        });
+        if (result.denied) {
+          showToast(TOAST_STAFF_INACTIVO, 'error');
           setUser(null);
-          showToast('Tu cuenta de proveedor está inactiva', 'error');
           return;
         }
-        setUser({ role: 'proveedor', data: await conCapacidadMovilidad(basePath, currentUser.uid, provData), uid: currentUser.uid });
-        return;
-      }
-
-      // FT-058: prestador de movilidad (rol dedicado). Un instructor o proveedor
-      // que además preste el servicio conserva su rol y usa capacidades.movilidad.
-      const movSnap = await getDoc(doc(db, basePath, 'prestadoresMovilidad', currentUser.uid));
-      if (movSnap.exists()) {
-        const movData = { id: movSnap.id, ...movSnap.data() };
-        if (movData.activo === false) {
-          setUser(null);
-          showToast('Tu cuenta de prestador de movilidad está inactiva', 'error');
-          return;
-        }
-        setUser({ role: 'movilidad', data: movData, uid: currentUser.uid });
+        // Con documentos de staff nunca se cae al flujo estudiante.
+        setUser(result.user || null);
         return;
       }
 
@@ -170,8 +158,25 @@ export function useAuthProvider(showToast) {
     else showToast(res.error.message, 'error');
   }, [showToast, fbUser?.uid]);
 
+  // FT-073: cambia el panel visible del staff sin cambiar `role` ni `roles`.
+  // Admin y estudiante no tienen roles[], así que la llamada no hace nada.
+  const cambiarPanel = useCallback((panel) => {
+    setUser((prev) => {
+      if (!prev || !Array.isArray(prev.roles)) return prev;
+      const destino = normalizarPanel(prev, panel);
+      if (!destino || destino === prev.panelActivo) return prev;
+      guardarPanelActivo(prev.uid, destino);
+      return {
+        ...prev,
+        panelActivo: destino,
+        data: prev.perfiles?.[destino] || prev.perfiles?.[prev.role] || prev.data,
+      };
+    });
+  }, []);
+
   return {
     fbUser, authReady, user, setUser, autoLoginData, setAutoLoginData,
-    loginWithGoogle, loginWithEmail, loginEstudiante, crearEstudiante, logoutUser
+    loginWithGoogle, loginWithEmail, loginEstudiante, crearEstudiante, logoutUser,
+    cambiarPanel
   };
 }

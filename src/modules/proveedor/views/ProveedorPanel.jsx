@@ -15,8 +15,11 @@ import { reservaTieneDiaProximo } from '../utils/agendaProveedor';
 import { DeudasProveedorService } from '../../shared/services/DeudasProveedorService';
 import ModalCobrarDeuda from '../../admin/finance/ModalCobrarDeuda';
 import { formatearMonto } from '../../shared/utils/currency';
+import PanelSwitcher from '../../shared/components/PanelSwitcher';
+import { useSincronizarPanel } from '../../shared/hooks/useSincronizarPanel';
 const ProveedorPanel = () => {
   const { user, motos, config, isReservaActiva, logoutUser, notifications = [] } = useContext(AppContext);
+  useSincronizarPanel('proveedor');
 const [ocupacionConfirmada, setOcupacionConfirmada] = useState([]);
 const [ocupacionReposicion, setOcupacionReposicion] = useState([]);
 const [deudasProveedor, setDeudasProveedor] = useState([]);
@@ -181,6 +184,7 @@ const navigate = useNavigate();
       <div className="bg-[#0f172a] text-white px-6 pt-10 pb-6 rounded-b-[40px] shrink-0 z-20 shadow-lg flex justify-between items-center">
         <div><h1 className="text-2xl font-black tracking-tight uppercase">Mi Flota</h1><p className="text-slate-400 text-xs mt-0.5">{user?.data?.nombre || 'Proveedor'}</p></div>
         <div className="flex items-center gap-2">
+          <PanelSwitcher />
           <button onClick={() => navigate('/notificaciones')} className="relative w-12 h-12 bg-[#1e293b] rounded-full flex items-center justify-center hover:bg-slate-700 transition-colors shadow-inner" aria-label="Notificaciones">
             <Bell size={19} className="text-gray-300" />
             {notifications.filter((n) => !n.leida).length > 0 && (
@@ -311,7 +315,16 @@ const navigate = useNavigate();
           <ProveedorAgenda reservas={misReservas} cargandoReservas={cargandoOcupacion} />
         )}
         {tab === 'finanzas' && (
-          <ProveedorFinanzasTab reservas={misReservas} user={user} config={config} />
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => navigate('/finanzas?rol=proveedor')}
+              className="w-full rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-left text-[11px] font-black text-blue-700 hover:bg-blue-100"
+            >
+              Abrir centro financiero unificado
+            </button>
+            <ProveedorFinanzasTab reservas={misReservas} user={user} config={config} />
+          </div>
         )}
       </div>
       <div className="bg-white border-t flex justify-around py-2.5">
@@ -319,7 +332,7 @@ const navigate = useNavigate();
         <button onClick={() => setTab('motos')} aria-pressed={tab === 'motos'} className={`flex flex-col items-center text-[10px] font-bold ${tab === 'motos' ? 'text-blue-600' : 'text-gray-400'}`}><Bike size={19} />Motos</button>
         <button onClick={() => setTab('calendario')} aria-pressed={tab === 'calendario'} className={`flex flex-col items-center text-[10px] font-bold ${tab === 'calendario' ? 'text-blue-600' : 'text-gray-400'}`}><Calendar size={19} />Agenda</button>
         <button onClick={() => setTab('finanzas')} aria-pressed={tab === 'finanzas'} className={`flex flex-col items-center text-[10px] font-bold ${tab === 'finanzas' ? 'text-blue-600' : 'text-gray-400'}`}><Wallet size={19} />Finanzas</button>
-        {user?.data?.capacidades?.movilidad === true && (
+        {(user?.capacidades?.movilidad === true || user?.data?.capacidades?.movilidad === true) && (
           <button onClick={() => navigate('/movilidad')} aria-label="Abrir movilidad" className="flex flex-col items-center text-[10px] font-bold text-gray-400"><Bike size={19} />Movilidad</button>
         )}
       </div>

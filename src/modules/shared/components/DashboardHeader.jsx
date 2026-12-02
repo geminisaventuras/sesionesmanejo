@@ -1,14 +1,18 @@
 // @build: 2026-06-22 | id: HEADER-FINAL-FIX | desc: Header con campana opcional y logout siempre visible si onLogout existe
 import { useState, useCallback, useContext } from 'react';
-import { ChevronLeft, User, LogOut, Bell } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ChevronLeft, User, LogOut, Bell, Home } from 'lucide-react';
 import NotificationDropdown from './NotificationDropdown';
+import PanelSwitcher from './PanelSwitcher';
 import { AppContext } from '../../../context/AppContextValue';
+import { PANEL_META, panelesDisponibles } from '../utils/rolesUsuario';
 
 const ROLE_LABELS = {
   admin: 'Administrador',
   instructor: 'Instructor',
   proveedor: 'Proveedor',
   estudiante: 'Estudiante',
+  movilidad: 'Movilidad',
 };
 
 const BUILD_ID = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : '';
@@ -24,11 +28,15 @@ function TituloConVersion({ children, className = '' }) {
 
 export default function DashboardHeader({ nombre, children, onBack, title, onLogout, notifications = [], showNotifications = true }) {
   const { user } = useContext(AppContext);
+  const navigate = useNavigate();
   const [mostrarNotificaciones, setMostrarNotificaciones] = useState(false);
 
   const noLeidas = notifications.filter(n => !n.leida).length;
-  const rol = user?.role || 'estudiante';
-  const nombreMostrar = nombre || user?.data?.nombre || ROLE_LABELS[rol] || 'Usuario';
+  const paneles = panelesDisponibles(user);
+  const rolActivo = user?.panelActivo && paneles.includes(user.panelActivo) ? user.panelActivo : user?.role;
+  const rol = rolActivo || 'estudiante';
+  const etiquetaRol = PANEL_META[rol]?.label || ROLE_LABELS[rol] || 'Usuario';
+  const nombreMostrar = nombre || user?.data?.nombre || etiquetaRol;
 
   const handleNotificationClick = useCallback(() => {
     setMostrarNotificaciones(prev => !prev);
@@ -67,8 +75,19 @@ export default function DashboardHeader({ nombre, children, onBack, title, onLog
             </div>
           )}
 
-          {/* Bloque derecho: campana (opcional) + logout */}
+          {/* Bloque derecho: hub/conmutador (solo staff) + campana + logout */}
           <div className="flex items-center gap-2 relative z-10">
+            {paneles.length === 1 && (
+              <button
+                type="button"
+                onClick={() => navigate('/hub')}
+                className="p-1.5 bg-white/10 rounded-full hover:bg-white/20 transition-colors"
+                aria-label="Ir al hub"
+              >
+                <Home size={18} className="text-gray-300" />
+              </button>
+            )}
+            {paneles.length > 1 && <PanelSwitcher />}
             {showNotifications && (
               <>
                 <button
@@ -93,7 +112,7 @@ export default function DashboardHeader({ nombre, children, onBack, title, onLog
               </>
             )}
             {onLogout && (
-              <button onClick={handleLogoutClick} className="p-1.5 bg-white/10 rounded-full hover:bg-white/20 transition-colors">
+              <button onClick={handleLogoutClick} aria-label="Cerrar sesión" className="p-1.5 bg-white/10 rounded-full hover:bg-white/20 transition-colors">
                 <LogOut size={18} className="text-gray-300" />
               </button>
             )}

@@ -101,6 +101,8 @@ export const AppProvider = ({ children }) => {
     noLeidas: alertas.noLeidas,
     user: auth.user,
     setUser: auth.setUser,
+    panelActivo: auth.user?.panelActivo,
+    cambiarPanel: auth.cambiarPanel,
     toast,
     showToast,
     autoLoginData: auth.autoLoginData,

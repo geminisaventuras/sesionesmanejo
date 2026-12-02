@@ -3,6 +3,9 @@ import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppContext } from '../../../context/AppContextValue';
 import { useToast } from '../../shared/components/ToastProvider';
+import PanelSwitcher from '../../shared/components/PanelSwitcher';
+import { useSincronizarPanel } from '../../shared/hooks/useSincronizarPanel';
+import { panelesDisponibles } from '../../shared/utils/rolesUsuario';
 import { MovilidadService } from '../../inscripcion/services/MovilidadService';
 import { MOVILIDAD_ETIQUETAS } from '../../inscripcion/utils/movilidadHelpers';
 import { MapPin, Phone, RefreshCw, Plus, Check, X, Bell, Clock } from 'lucide-react';
@@ -31,14 +34,10 @@ const ACCIONES = {
 export default function MovilidadPanel({ embebido = false }) {
   const { user, config, createStaffUser, notifications = [] } = useContext(AppContext);
   const { showToast } = useToast();
+  useSincronizarPanel('movilidad');
   const esAdmin = user?.role === 'admin';
-  const rutaVolver = esAdmin
-    ? '/dashboard'
-    : user?.role === 'instructor'
-      ? '/instructor'
-      : user?.role === 'proveedor'
-        ? '/proveedor'
-        : '/';
+  const paneles = panelesDisponibles(user);
+  const rutaVolver = esAdmin ? '/dashboard' : paneles.length > 1 ? '/hub' : '/';
   const movilidadCfg = config?.movilidad || {};
   const [searchParams] = useSearchParams();
   const reservaFiltro = searchParams.get('reservaId');
@@ -229,6 +228,7 @@ export default function MovilidadPanel({ embebido = false }) {
               <h1 className="text-lg font-black">Movilidad</h1>
             </div>
             <div className="flex items-center gap-2">
+              <PanelSwitcher />
               <Link to="/notificaciones" className="relative p-2 rounded-lg bg-white/10 hover:bg-white/20" aria-label="Notificaciones">
                 <Bell size={18} />
                 {notifications.filter((n) => !n.leida).length > 0 && (

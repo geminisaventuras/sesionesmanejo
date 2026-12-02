@@ -16,6 +16,7 @@ import {
   rutaPermitida,
   tituloDeTipo,
 } from '../utils/notificacionesHelpers';
+import { rutaInicioStaff } from '../utils/rolesUsuario';
 
 const ICONOS = {
   reserva_creada: CalendarCheck,
@@ -44,13 +45,7 @@ const COLORES = {
   sistema: 'bg-slate-100 text-slate-600',
 };
 
-const INICIO_POR_ROL = {
-  admin: '/dashboard',
-  instructor: '/instructor',
-  proveedor: '/proveedor',
-  estudiante: '/portal-reservas',
-  movilidad: '/movilidad',
-};
+
 
 const formatear = (valor) => {
   const ms = msDeFecha(valor);
@@ -80,7 +75,7 @@ export default function NotificacionesView() {
   const [categoria, setCategoria] = useState('todas');
   const [marcando, setMarcando] = useState(false);
 
-  const inicio = INICIO_POR_ROL[user?.role] || '/';
+  const inicio = user ? rutaInicioStaff(user) : '/';
 
   const ordenadas = useMemo(() => {
     const vistos = new Set();

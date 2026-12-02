@@ -10,15 +10,9 @@ import {
   ChevronLeft, Lock, Mail, Eye, EyeOff, ShieldCheck, UserRound, KeyRound, ArrowRight, Loader2
 } from 'lucide-react';
 import { loginEmailSchema, loginEstudianteSchema } from '../../shared/schemas/validations';
+import { rutaInicioStaff } from '../../shared/utils/rolesUsuario';
 
 const STAFF_ROLES = ['admin', 'instructor', 'proveedor', 'movilidad'];
-const ROLE_HOME = {
-  admin: '/dashboard',
-  instructor: '/instructor',
-  proveedor: '/proveedor',
-  movilidad: '/movilidad',
-  estudiante: '/portal-reservas',
-};
 
 const GoogleIcon = () => (
   <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
@@ -92,7 +86,9 @@ export const LoginView = () => {
     const esperado = expectedRoleRef.current;
     if (esperado) {
       expectedRoleRef.current = null;
-      const esStaff = STAFF_ROLES.includes(user.role);
+      const esStaff =
+        STAFF_ROLES.includes(user.role) ||
+        (Array.isArray(user.roles) && user.roles.some((rol) => STAFF_ROLES.includes(rol)));
       const permitido = esperado === 'staff' ? esStaff : user.role === 'estudiante';
       setLoading(null);
 
@@ -108,7 +104,7 @@ export const LoginView = () => {
       }
     }
 
-    navigate(ROLE_HOME[user.role] || '/', { replace: true });
+    navigate(rutaInicioStaff(user), { replace: true });
   }, [user, navigate, logoutUser, showToast]);
 
   const esperarVerificacionDeRol = () => {
