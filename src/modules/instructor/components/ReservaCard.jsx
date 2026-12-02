@@ -3,6 +3,7 @@ import React from 'react';
 
 import { Calendar, Clock, MapPin, Play, Eye } from 'lucide-react';
 import { formatearSede } from '../../shared/utils/sedesHelpers';
+import { getProximaClase } from '../../shared/utils/reservaHelpers';
 const ReservaCard = React.memo(function ReservaCard({
   reserva,
   curso,
@@ -13,6 +14,11 @@ const ReservaCard = React.memo(function ReservaCard({
   onIniciarClase,
   onVerDetalle
 }) {
+  // La tarjeta muestra la PRÓXIMA clase: en cursos de 2 días con D2
+  // reprogramada, la fecha y el bloque de D2, no los de D1.
+  const proximaClase = getProximaClase(reserva);
+  const fechaPrincipal = proximaClase?.fecha || reserva.fecha;
+  const cursoDosDias = Boolean(reserva.fecha2 && reserva.fecha2 !== reserva.fecha);
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 hover:shadow-md transition-shadow">
       <div className="flex justify-between items-start mb-2">
@@ -63,8 +69,16 @@ const ReservaCard = React.memo(function ReservaCard({
         )}
         <span className="flex items-center gap-1">
           <Calendar size={12} className="text-gray-400" />
-          {reserva.fecha}
-          {reserva.fecha2 && ` - ${reserva.fecha2}`}
+          <span>
+            {fechaPrincipal}
+            {cursoDosDias && proximaClase?.dia ? ` · D${proximaClase.dia}` : ''}
+            {cursoDosDias && proximaClase?.dia === 2 && (
+              <span className="text-gray-400"> · D1: {reserva.fecha}</span>
+            )}
+            {cursoDosDias && proximaClase?.dia === 1 && (
+              <span className="text-gray-400"> · D2: {reserva.fecha2}</span>
+            )}
+          </span>
         </span>
         {horario && (
           <span className="flex items-center gap-1">

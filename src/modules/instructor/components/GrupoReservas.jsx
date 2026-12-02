@@ -2,7 +2,7 @@
 import React from 'react';
 import ReservaCard from './ReservaCard';
 import { obtenerDiaReserva } from '../utils/reservasHelpers';
-import { getHoraIdEfectivoHoy } from '../../shared/utils/reservaHelpers';
+import { getProximaClase } from '../../shared/utils/reservaHelpers';
 export default function GrupoReservas({
   titulo,
   reservas,
@@ -23,7 +23,8 @@ export default function GrupoReservas({
       <div className="space-y-2">
         {reservas.map(r => {
           const curso = cursos?.find(c => String(c.id) === String(r.cursoId));
-const horario = horarios?.find(h => String(h.id) === String(getHoraIdEfectivoHoy(r)));          
+          const proximaClase = getProximaClase(r);
+          const horario = horarios?.find(h => String(h.id) === String(proximaClase?.horaId));
           const sede = sedes?.find(s => String(s.id) === String(r.sedeId));
           const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
           const badges = [];

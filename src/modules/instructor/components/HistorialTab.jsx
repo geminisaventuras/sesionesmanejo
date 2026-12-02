@@ -2,7 +2,7 @@
 import React, { useMemo } from 'react';
 import { History, ArrowLeft } from 'lucide-react';
 import { obtenerFechaVenezuela } from '../../shared/utils/zonahoraria';
-import { getHoraIdEfectivoHoy } from '../../shared/utils/reservaHelpers';
+import { getProximaClase } from '../../shared/utils/reservaHelpers';
 import ReservaCard from './ReservaCard';
 import EmptyState from '../../shared/components/EmptyState';
 
@@ -80,7 +80,7 @@ export default function HistorialTab({
         <div className="space-y-2">
           {reservasVisibles.map(r => {
             const curso = cursos?.find(c => String(c.id) === String(r.cursoId));
-const horario = horarios?.find(h => String(h.id) === String(getHoraIdEfectivoHoy(r)));            
+            const horario = horarios?.find(h => String(h.id) === String(getProximaClase(r)?.horaId));
             const sede = sedes?.find(s => String(s.id) === String(r.sedeId));
             const badges = [];
 

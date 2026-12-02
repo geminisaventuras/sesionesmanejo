@@ -49,6 +49,30 @@ export function getMotoIdEfectivoHoy(reserva) {
   return getMotoIdEfectivo(reserva, getDiaActualReserva(reserva));
 }
 
+// Próxima clase de la reserva para presentación en paneles (fecha + horaId
+// efectivo de ESA fecha). Si el curso ya terminó, devuelve la última (D2).
+//   - D1 futura o de hoy        → D1 con `horaId`.
+//   - D1 ya pasó y hay D2       → D2 con `horaIdReposicion || horaId`.
+//   - Sin `fecha2`              → D1 con `horaId`.
+// No sustituye a getHoraIdEfectivoHoy: ese helper depende del día en curso y
+// alimenta aula/ocupación; este resuelve qué sesión viene para la tarjeta.
+export function getProximaClase(reserva, hoy = fechaVetHoy()) {
+  if (!reserva) return null;
+  const { fecha, fecha2 } = reserva;
+  const horaD1 = reserva.horaId || null;
+  const horaD2 = reserva.horaIdReposicion || reserva.horaId || null;
+  const esDosDias = Boolean(fecha2 && fecha2 !== fecha);
+
+  if (esDosDias && fecha && fecha >= hoy) {
+    return { dia: 1, fecha, horaId: horaD1 };
+  }
+  if (esDosDias) {
+    return { dia: 2, fecha: fecha2, horaId: horaD2 };
+  }
+  if (fecha) return { dia: 1, fecha, horaId: horaD1 };
+  return null;
+}
+
 // ─────────────────────────────────────────────────────────────
 // Blindaje temporal (America/Caracas) — para filtrar bloques pasados
 // ─────────────────────────────────────────────────────────────

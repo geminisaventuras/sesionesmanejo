@@ -14,7 +14,7 @@ import ModalDetalleReserva from '../components/ModalDetalleReserva';
 import HistorialTab from '../components/HistorialTab';
 import { obtenerFechaVenezuela } from '../../shared/utils/zonahoraria';
 import { formatearSede } from '../../shared/utils/sedesHelpers';
-import { getHoraIdEfectivoHoy } from '../../shared/utils/reservaHelpers';
+import { getProximaClase } from '../../shared/utils/reservaHelpers';
 import FinanzasTab from '../components/FinanzasTab';
 import PerfilTab from '../components/PerfilTab';
 import DisponibilidadTab from '../components/DisponibilidadTab';
@@ -163,7 +163,7 @@ export default function InstructorPanel() {
           <ModalDetalleReserva
             reserva={reservaSeleccionada}
             curso={cursos.find(c => String(c.id) === String(reservaSeleccionada.cursoId))}
-horario={horarios.find(h => String(h.id) === String(getHoraIdEfectivoHoy(reservaSeleccionada)))}            
+horario={horarios.find(h => String(h.id) === String(getProximaClase(reservaSeleccionada)?.horaId))}            
                         horarios={horarios}
 sede={sedes.find(s => String(s.id) === String(reservaSeleccionada.sedeId))}
             onClose={handleCerrarModal}

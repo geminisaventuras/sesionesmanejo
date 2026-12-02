@@ -2,6 +2,7 @@
 import React, { useEffect, useRef } from 'react';
 import { X, User, Calendar, Clock, MapPin, Bike, CreditCard, CheckCircle, Circle } from 'lucide-react';
 import { formatearSede } from '../../shared/utils/sedesHelpers';
+import { getProximaClase } from '../../shared/utils/reservaHelpers';
 import { Button } from '../../../components/UI';
 
 import BadgeReposicion from '../../shared/components/BadgeReposicion';
@@ -31,6 +32,9 @@ export default function ModalDetalleReserva({
 
   const modulos = curso?.modulos || [];
   const modulosEstado = reserva.modulosEstado || {};
+  const proximaClase = getProximaClase(reserva);
+  const fechaPrincipal = proximaClase?.fecha || reserva.fecha;
+  const cursoDosDias = Boolean(reserva.fecha2 && reserva.fecha2 !== reserva.fecha);
 
   return (
     <div
@@ -76,8 +80,14 @@ export default function ModalDetalleReserva({
             <div className="flex items-center gap-2">
               <Calendar size={14} className="text-gray-400" />
               <span className="text-gray-700">
-                {reserva.fecha}
-                {reserva.fecha2 && ` - ${reserva.fecha2}`}
+                {fechaPrincipal}
+                {cursoDosDias && proximaClase?.dia ? ` · D${proximaClase.dia}` : ''}
+                {cursoDosDias && proximaClase?.dia === 2 && (
+                  <span className="text-gray-400"> · D1: {reserva.fecha}</span>
+                )}
+                {cursoDosDias && proximaClase?.dia === 1 && (
+                  <span className="text-gray-400"> · D2: {reserva.fecha2}</span>
+                )}
               </span>
             </div>
             {horario && (
