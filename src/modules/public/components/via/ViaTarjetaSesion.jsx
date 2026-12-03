@@ -149,7 +149,7 @@ export default function ViaTarjetaSesion({
         {curso.motoIncluida === false ? (
           <span className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-[#FFF7ED] px-2.5 py-1 text-[#C2410C]">
             <Bike size={12} aria-hidden="true" />
-            Trae tu vehículo
+            Trae tu moto
           </span>
         ) : (
           curso.motoIncluida === true && (
@@ -236,8 +236,8 @@ export default function ViaTarjetaSesion({
           )}
           <span>
             {bloqueado
-              ? `Se desbloquea tras completar tu Básica (${prerequisitoLabel}). También puedes incluirla en el Pack Ruta Completa.`
-              : `Sugerencia previa: ${prerequisitoLabel}. Si ya dominas el equilibrio en bicicleta, puedes iniciar aquí.`}
+              ? `La abres al terminar tu Básica (${prerequisitoLabel}). También puedes incluirla en el Pack Ruta Completa.`
+              : `Antes conviene: ${prerequisitoLabel}. Si ya dominas el equilibrio en bicicleta, puedes empezar aquí.`}
           </span>
         </div>
       )}
@@ -258,7 +258,7 @@ export default function ViaTarjetaSesion({
             className="col-span-7 flex min-h-[48px] cursor-pointer touch-manipulation items-center justify-center gap-1.5 rounded-2xl bg-[#4F46E5] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition-all hover:bg-[#4338CA] active:scale-[0.98] sm:col-span-8 sm:text-sm"
           >
             <Package size={15} aria-hidden="true" />
-            <span>Llegar con el Pack</span>
+            <span>Ver el pack</span>
             <ArrowRight size={15} aria-hidden="true" />
           </button>
         ) : (

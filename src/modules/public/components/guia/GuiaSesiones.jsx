@@ -90,10 +90,11 @@ export function GuiaEntradaSesiones({ onElegir, onCatalogo, sedes = [] }) {
         </div>
 
         <h1 className="mt-3 text-3xl font-black leading-[1.06] tracking-tight text-white sm:text-5xl">
-          Aprende a manejar moto, paso a paso.
+          Aprende a manejar moto sin miedo y a tu ritmo.
         </h1>
         <p className="mt-3 max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">
-          Sin experiencia previa. Moto, casco e instructor en pista cerrada.
+          ¿Nunca has manejado una moto? Empieza aquí: tu tutor te acompaña desde el primer minuto,
+          con moto y casco incluidos, en una pista cerrada y sin tráfico.
         </p>
 
         <div className="mt-4 flex flex-wrap gap-1.5 text-[11px] font-extrabold text-slate-100">
@@ -103,7 +104,7 @@ export function GuiaEntradaSesiones({ onElegir, onCatalogo, sedes = [] }) {
           </span>
           <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2.5 py-1">
             <Bike size={12} className="text-blue-300" aria-hidden="true" />
-            Moto y casco
+            Moto y casco incluidos
           </span>
           <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2.5 py-1">
             <UserCheck size={12} className="text-[#93C5FD]" aria-hidden="true" />
@@ -145,15 +146,15 @@ export function GuiaEntradaSesiones({ onElegir, onCatalogo, sedes = [] }) {
         </div>
 
         <p className="mt-3 text-[11px] font-semibold text-slate-400">
-          Son 2 preguntas. Puedes cambiarlas cuando quieras.
+          Solo 2 preguntas. Puedes cambiar tus respuestas cuando quieras.
         </p>
       </div>
 
       <div className="mt-4 grid grid-cols-3 gap-2">
         {[
-          ['1', 'Responde 2 preguntas'],
-          ['2', 'Elige sede y total'],
-          ['3', 'Inscríbete'],
+          ['1', 'Cuéntanos tu nivel'],
+          ['2', 'Elige tu sede'],
+          ['3', 'Reserva tu lugar'],
         ].map(([numero, texto]) => (
           <div key={numero} className="rounded-2xl border border-slate-200 bg-white p-2.5 text-center">
             <span className="mx-auto flex h-7 w-7 items-center justify-center rounded-full bg-[#EFF6FF] text-[11px] font-black text-[#1D4ED8]">
@@ -192,10 +193,10 @@ export function GuiaRecomendacionSesion({
       <section className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
         <div className="rounded-3xl border-2 border-dashed border-slate-300 bg-white p-6 text-center">
           <Compass size={36} aria-hidden="true" className="mx-auto text-slate-400" />
-          <h1 className="mt-3 text-xl font-black text-slate-900">No pudimos armar una recomendación</h1>
+          <h1 className="mt-3 text-xl font-black text-slate-900">No encontramos tu sesión ideal</h1>
           <p className="mt-1 text-sm text-slate-600">
-            El catálogo no publica una sesión compatible con tus respuestas. Puedes ver todo lo
-            disponible.
+            Con tus respuestas no dimos con la sesión perfecta. Mira todas las opciones: seguro hay
+            una para ti.
           </p>
           <button
             type="button"
@@ -361,15 +362,15 @@ export function GuiaDetalleSesion({ curso, sede, sedes = null, prerequisitoLabel
             </div>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-2.5">
-            <div className="text-[10px] font-bold uppercase text-slate-400">Transmisión</div>
+            <div className="text-[10px] font-bold uppercase text-slate-400">Tipo de cambio</div>
             <div className="mt-0.5 text-xs font-black text-slate-900 sm:text-sm">
               {etiqueta || 'Por confirmar'}
             </div>
           </div>
           <div className="rounded-2xl border border-[#6EE7B7] bg-[#ECFDF5] p-2.5">
-            <div className="text-[10px] font-bold uppercase text-[#047857]">Vehículo</div>
+            <div className="text-[10px] font-bold uppercase text-[#047857]">Moto</div>
             <div className="mt-0.5 text-xs font-black text-[#047857] sm:text-sm">
-              {curso.motoIncluida === false ? 'Propio' : 'Incluido'}
+              {curso.motoIncluida === false ? 'Propia' : 'Incluida'}
             </div>
           </div>
         </div>
@@ -377,7 +378,7 @@ export function GuiaDetalleSesion({ curso, sede, sedes = null, prerequisitoLabel
         {dirigidoA && (
           <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5">
             <h2 className="mb-1 text-[11px] font-black uppercase tracking-wider text-slate-600">
-              A quién va dirigido
+              Para quién es
             </h2>
             <TextoEnriquecido texto={curso.dirigidoA} className="text-xs leading-relaxed text-slate-700" />
           </div>
@@ -437,20 +438,21 @@ export function GuiaDetalleSesion({ curso, sede, sedes = null, prerequisitoLabel
             <Bike size={15} className="shrink-0" aria-hidden="true" />
             <span>
               {curso.motoIncluida === false
-                ? 'Debes traer tu propio vehículo de práctica.'
+                ? 'Trae tu moto para practicar.'
                 : tiposMoto.length > 0
-                  ? `Incluye vehículo de práctica: ${tiposMoto.join(' o ')}`
-                  : 'Incluye vehículo de práctica.'}
+                  ? `Te prestamos la moto: ${tiposMoto.join(' o ')}`
+                  : 'Te prestamos la moto.'}
             </span>
           </div>
 
           <p className="rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-[11px] leading-relaxed text-slate-600">
-            Los módulos se recorren según tu avance. No se garantiza completar todos en una sesión.
+            No llevas prisa: los módulos se recorren según tu avance y no siempre se completan todos
+            en una sesión.
           </p>
 
           {prerequisitoLabel && (
             <p className="rounded-2xl border border-orange-200 bg-[#FFF7ED] px-3.5 py-3 text-[11px] font-semibold leading-relaxed text-[#9A3412]">
-              {bloqueado ? 'Se habilita al completar tu Básica' : 'Sugerencia previa'}:{' '}
+              {bloqueado ? 'La abres al terminar tu Básica' : 'Antes conviene'}:{' '}
               <strong>{prerequisitoLabel}</strong>.
             </p>
           )}
@@ -483,7 +485,7 @@ export function GuiaSedeTotalSesion({ curso, sedes = [], sedeId, onSede, whatsap
 
         {sedes.length === 0 ? (
           <p className="rounded-2xl border border-amber-200 bg-[#FFF7ED] px-3.5 py-3 text-xs font-semibold text-[#9A3412]">
-            No hay sedes publicadas en este momento. Inténtalo más tarde o escríbenos.
+            Todavía no hay sedes disponibles. Vuelve en un momento o escríbenos.
           </p>
         ) : (
           <div className="space-y-2">
@@ -585,8 +587,8 @@ export function GuiaSedeTotalSesion({ curso, sedes = [], sedeId, onSede, whatsap
         )}
 
         <p className="text-[10px] leading-snug text-slate-500">
-          El total final y el cupo se validan al inscribir. La sede puede tener otros recargos
-          vigentes.
+          Sin sorpresas: el precio final se confirma al reservar. Si tu sede tiene un recargo, lo ves
+          antes de pagar.
         </p>
 
         {whatsappHref && (
@@ -615,7 +617,7 @@ function TarjetaBloqueada({ curso }) {
         {curso.nombre}
       </h3>
       <p className="mt-2 rounded-xl border border-indigo-100 bg-white/80 px-3 py-2 text-[11px] font-semibold leading-snug text-[#4338CA]">
-        Se habilita al completar tu Básica. No se reserva por separado.
+        La abres al terminar tu Básica; no se compra por separado.
       </p>
     </article>
   );
@@ -688,7 +690,8 @@ export function GuiaCatalogoSesiones({
             Todas las sesiones
           </h1>
           <p className="mt-1 max-w-xl text-sm leading-relaxed text-slate-600">
-            Catálogo completo con datos reales. Toca una sesión para ver el detalle o reservar.
+            Todas las sesiones, con su precio y lo que vas a practicar. Abre una para ver el detalle
+            o reservar.
           </p>
         </div>
         <button
@@ -756,7 +759,7 @@ export function GuiaCatalogoSesiones({
       {ruta.totalCursos === 0 && (
         <div className="mt-5 rounded-3xl border-2 border-dashed border-slate-300 bg-white px-5 py-10 text-center">
           <p className="text-sm font-bold text-slate-600">
-            El catálogo no tiene sesiones publicadas ahora mismo.
+            Estamos actualizando las sesiones. Vuelve en un momento o escríbenos.
           </p>
         </div>
       )}

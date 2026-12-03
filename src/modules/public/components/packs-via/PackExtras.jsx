@@ -86,8 +86,8 @@ export function PackSedeFiltros({
           <Lock size={17} className="mt-0.5 shrink-0 text-[#FF6B00]" aria-hidden="true" />
           <div>
             <strong className="text-slate-900">Tu cuenta ya tiene un pack de sesiones activo.</strong>{' '}
-            Puedes explorar el catálogo, pero la compra de otro pack práctico se habilita al completar
-            tu entrenamiento vigente.
+            Puedes ver las opciones, pero para comprar otro pack primero terminas el que tienes
+            activo.
           </div>
         </div>
       )}
@@ -207,7 +207,7 @@ export function PackComparador({ pack, calculo, bloqueado = false, onReservar, o
               </li>
               <li className="flex items-start gap-1.5">
                 <CheckCircle2 size={13} className="mt-0.5 shrink-0 text-[#10B981]" aria-hidden="true" />
-                <span>Agenda las etapas según cupo disponible</span>
+                <span>Agenda las etapas según los horarios disponibles</span>
               </li>
               <li className="flex items-start gap-1.5">
                 <CheckCircle2 size={13} className="mt-0.5 shrink-0 text-[#10B981]" aria-hidden="true" />
@@ -243,7 +243,7 @@ const FAQ_PACKS = [
     id: 'f1',
     pregunta: '¿Debo hacer todas las sesiones la misma semana?',
     respuesta:
-      'No. Al inscribirte agendas tu primera etapa y luego coordinas las siguientes según tu disponibilidad y el cupo de la sede. La vigencia del pack se muestra en su tarjeta.',
+      'No. Al inscribirte agendas tu primera etapa y luego coordinas las siguientes según tu disponibilidad y los horarios de la sede. La vigencia del pack aparece en su tarjeta.',
   },
   {
     id: 'f2',

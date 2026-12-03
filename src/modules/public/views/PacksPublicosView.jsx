@@ -788,7 +788,7 @@ export default function PacksPublicosView() {
             paso === 'sede'
               ? tienePackSesionesActivo
                 ? 'Tienes un pack activo. Revisa tu avance en el portal.'
-                : 'La inscripción confirma cupo y precio final.'
+                : 'La inscripción confirma tu lugar y el precio final.'
               : null
           }
         />

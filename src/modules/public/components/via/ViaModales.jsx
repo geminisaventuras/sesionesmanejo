@@ -142,7 +142,7 @@ export function ViaModalDetalle({
             <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5">
               <h3 className="mb-1 flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-slate-600">
                 <Users size={14} className="text-[#2563EB]" aria-hidden="true" />
-                A quién va dirigido
+                Para quién es
               </h3>
               <TextoEnriquecido texto={curso.dirigidoA} className="text-xs leading-relaxed text-slate-700" />
             </div>
@@ -156,10 +156,10 @@ export function ViaModalDetalle({
               <Bike size={15} className="shrink-0" aria-hidden="true" />
               <span>
                 {curso.motoIncluida === false
-                  ? 'Debes traer tu propio vehículo de práctica.'
+                  ? 'Trae tu moto para practicar.'
                   : tiposMoto.length > 0
-                    ? `Incluye vehículo de práctica: ${tiposMoto.join(' o ')}`
-                    : 'Incluye vehículo de práctica.'}
+                    ? `Te prestamos la moto: ${tiposMoto.join(' o ')}`
+                    : 'Te prestamos la moto.'}
               </span>
             </div>
 

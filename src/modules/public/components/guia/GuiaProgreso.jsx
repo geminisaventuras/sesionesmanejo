@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, ChevronLeft } from 'lucide-react';
 
 const PASOS = [
   { clave: 'entrada', etiqueta: 'Inicio' },
-  { clave: 'orientacion', etiqueta: 'Orientación' },
+  { clave: 'orientacion', etiqueta: 'Tu nivel' },
   { clave: 'recomendacion', etiqueta: 'Tu sesión' },
   { clave: 'sede', etiqueta: 'Sede' },
 ];

@@ -231,7 +231,7 @@ export function motivosRecomendacion({ seguroMoto = false, bicicleta = null, cur
       ];
     }
     return [
-      'Ya tienes base de bicicleta: pasamos directo a la moto',
+      'Ya tienes base de bicicleta: avanzamos más rápido',
       'Reforzamos equilibrio, frenado y control a baja velocidad',
       'Moto y casco incluidos',
     ];

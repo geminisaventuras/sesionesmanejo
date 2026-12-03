@@ -60,7 +60,7 @@ export default function GuiaOrientacion({
       <div className="via-fade-in rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center rounded-full bg-[#EFF6FF] px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-[#1D4ED8]">
-            Orientación · {pregunta}
+            Paso {pregunta}
           </span>
           <span className="text-[11px] font-bold text-slate-500">Sin compromiso</span>
         </div>
@@ -123,7 +123,7 @@ export default function GuiaOrientacion({
                 onClick={() => onBicicleta(true)}
                 icono={Bike}
                 titulo="Sí he manejado bicicleta"
-                detalle="Pasamos directo a la moto"
+                detalle="Con tu equilibrio, avanzamos más rápido"
               />
             </div>
           </div>
@@ -193,8 +193,7 @@ export default function GuiaOrientacion({
             )}
             {tiposDisponibles.length === 0 && (
               <p className="mt-2 rounded-xl border border-amber-200 bg-[#FFF7ED] px-3 py-2 text-[11px] font-semibold text-[#9A3412]">
-                No hay una Básica publicada ahora mismo. Te mostraremos el mejor punto de partida
-                disponible.
+                Todavía no hay una Básica disponible. Te mostramos el mejor punto de partida.
               </p>
             )}
           </div>

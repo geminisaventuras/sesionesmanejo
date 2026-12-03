@@ -123,7 +123,7 @@ export default function CursosPublicosView() {
       },
       (error) => {
         console.error('[CursosPublicosView] Error cargando cursos:', error);
-        setErrorCursos('Revisa tu conexión e inténtalo de nuevo. No se muestran datos parciales.');
+        setErrorCursos('Revisa tu conexión e inténtalo de nuevo.');
         setLoading(false);
       }
     );
@@ -672,7 +672,7 @@ export default function CursosPublicosView() {
           primaryLabel={primario.label}
           onPrimary={primario.onPrimary}
           primaryDisabled={primario.primaryDisabled}
-          nota={paso === 'sede' ? 'La inscripción confirma cupo y precio final.' : null}
+          nota={paso === 'sede' ? 'La inscripción confirma tu cupo y el precio final.' : null}
         />
       )}
 

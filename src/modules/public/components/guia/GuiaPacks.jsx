@@ -43,8 +43,8 @@ export function GuiaEntradaPacks({ onElegir, onCatalogo, sedes = [] }) {
           Ahorra y avanza con un pack de sesiones.
         </h1>
         <p className="mt-3 max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">
-          Combina tus etapas en una sola inscripción, con moto, casco e instructor en pista
-          cerrada.
+          Combina tus etapas en una sola inscripción. Tu tutor te acompaña en cada sesión, con moto y
+          casco incluidos, en una pista cerrada y sin tráfico.
         </p>
 
         <div className="mt-4 flex flex-wrap gap-1.5 text-[11px] font-extrabold text-slate-100">
@@ -144,9 +144,9 @@ export function GuiaRecomendacionPack({
       <section className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
         <div className="rounded-3xl border-2 border-dashed border-slate-300 bg-white p-6 text-center">
           <Package size={36} aria-hidden="true" className="mx-auto text-slate-400" />
-          <h1 className="mt-3 text-xl font-black text-slate-900">No pudimos armar un pack para ti</h1>
+          <h1 className="mt-3 text-xl font-black text-slate-900">No encontramos tu pack ideal</h1>
           <p className="mt-1 text-sm text-slate-600">
-            {errorPacks || 'No hay packs compatibles publicados en este momento. Puedes ver el catálogo completo.'}
+            {errorPacks || 'Con tus respuestas no dimos con el pack perfecto. Mira todos los packs disponibles.'}
           </p>
           {errorPacks && (
             <button
@@ -386,7 +386,7 @@ export function GuiaDetallePack({ pack, calculo, anonimo = true }) {
             })}
           </ul>
           {sesiones.length === 0 && (
-            <p className="mt-2 text-xs text-slate-500">Este pack no publica sesiones por ahora.</p>
+            <p className="mt-2 text-xs text-slate-500">Este pack todavía no tiene sesiones asignadas.</p>
           )}
         </div>
 
@@ -443,7 +443,7 @@ export function GuiaDetallePack({ pack, calculo, anonimo = true }) {
         )}
 
         <p className="text-[10px] leading-snug text-slate-500">
-          La inscripción valida el cupo y el precio final. Las sesiones se agendan según
+          Al reservar se confirman tu lugar y el precio final. Después eliges las fechas según
           disponibilidad.
         </p>
       </article>
@@ -506,7 +506,7 @@ export function GuiaSedeTotalPack({
 
         {sedes.length === 0 ? (
           <p className="rounded-2xl border border-amber-200 bg-[#FFF7ED] px-3.5 py-3 text-xs font-semibold text-[#9A3412]">
-            No hay sedes publicadas para este pack en este momento.
+            Este pack todavía no tiene sedes disponibles.
           </p>
         ) : (
           <div className="space-y-2">
@@ -617,13 +617,13 @@ export function GuiaSedeTotalPack({
 
         {noDisponible && (
           <p className="rounded-2xl border border-amber-200 bg-[#FFF7ED] px-3.5 py-3 text-xs font-semibold text-[#9A3412]">
-            Este pack no está habilitado en esta sede. Elige otra para continuar.
+            Este pack no está disponible en esta sede. Elige otra para continuar.
           </p>
         )}
 
         <p className="text-[10px] leading-snug text-slate-500">
-          El total final y el cupo se validan al inscribir. La sede puede tener otros recargos
-          vigentes.
+          Sin sorpresas: el precio final se confirma al reservar. Si tu sede tiene un recargo, lo ves
+          antes de pagar.
         </p>
 
         {whatsappHref && (
