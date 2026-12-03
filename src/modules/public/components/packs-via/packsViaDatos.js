@@ -5,10 +5,12 @@
 // - El recargo de sede se suma por sesión (semántica T-103: `recargo × número de sesiones`).
 // - No inventa descuentos, sedes ni teóricos; solo lee `recargosSede`, `cursos` y `teoricosCount`.
 
+import { esCursoEquilibrioAvanzado } from '../../utils/rutaAprendizaje.js';
 import { formatearMonto } from '../via/viaDatos.js';
 
 export const KM_POR_TIPO = Object.freeze({
   equilibrio: 'KM 0',
+  equilibrio_avanzado: 'KM 0',
   basico_auto: 'KM 1',
   basico_sincro: 'KM 1',
   general: 'KM 2',
@@ -37,6 +39,27 @@ export function transmisionDePack(pack) {
 
 export function perfilDePack(pack) {
   return etapasKmDelPack(pack).includes('KM 0') ? 'cero' : 'equilibrio';
+}
+
+/**
+ * Nivel real de inicio del pack. `avanzado` exige el Método de Equilibrio
+ * Avanzado (2 días); `equilibrio` es el Equilibrio de 1 día; `basica` arranca
+ * directo en la Básica. No se deduce solo de KM 0: ambos equilibrios son KM 0.
+ */
+export function incluyeEquilibrioAvanzado(pack) {
+  return sesionesDelPack(pack).some((curso) => esCursoEquilibrioAvanzado(curso));
+}
+
+export function incluyeEquilibrioEstandar(pack) {
+  return sesionesDelPack(pack).some(
+    (curso) => kmDeCurso(curso) === 'KM 0' && !esCursoEquilibrioAvanzado(curso)
+  );
+}
+
+export function nivelDePack(pack) {
+  if (incluyeEquilibrioAvanzado(pack)) return 'avanzado';
+  if (incluyeEquilibrioEstandar(pack)) return 'equilibrio';
+  return 'basica';
 }
 
 export function nombreVisiblePack(pack) {
@@ -136,16 +159,43 @@ export function recomendacionPack({ packs = [], experiencia = 'cero', transmisio
   );
 }
 
-// T-179: mismo recorrido guiado de 2 preguntas. Quien no se siente seguro
-// sobre la moto ve el pack que arranca en Equilibrio; quien se siente seguro ve
-// el pack que continua desde la Basica de su transmision. La decision es del
-// Operador; aqui solo se traduce a la recomendacion existente.
-export function recomendacionPackGuiada({ packs = [], seguroMoto = false, transmision = 'auto' } = {}) {
-  return recomendacionPack({
-    packs,
-    experiencia: seguroMoto === true ? 'equilibrio' : 'cero',
-    transmision,
-  });
+// T-193/ERR-124: la recomendacion de packs distingue las tres respuestas:
+// nunca-bici -> pack con Equilibrio Avanzado (2 dias); con-bici -> pack con
+// Equilibrio de 1 dia; seguro -> pack que arranca en la Basica. Siempre se
+// respeta la transmision elegida. Si no hay pack para esa combinacion se
+// devuelve null: la vista muestra el aviso y no sustituye por un pack de otro
+// nivel.
+export function recomendacionPackGuiada({
+  packs = [],
+  seguroMoto = false,
+  bicicleta = null,
+  transmision = 'auto',
+} = {}) {
+  const lista = (Array.isArray(packs) ? packs : []).filter(
+    (pack) => sesionesDelPack(pack).length > 0
+  );
+  if (lista.length === 0) return null;
+
+  const nivel =
+    seguroMoto === true ? 'basica' : bicicleta === true ? 'equilibrio' : 'avanzado';
+  const hayTransmision = lista.some((pack) => transmisionDePack(pack) === transmision);
+  const candidatos = hayTransmision
+    ? lista.filter((pack) => transmisionDePack(pack) === transmision)
+    : lista;
+
+  if (nivel === 'avanzado') {
+    return candidatos.find((pack) => nivelDePack(pack) === 'avanzado') || null;
+  }
+
+  const exacto = candidatos.find((pack) => nivelDePack(pack) === nivel);
+  if (exacto) return exacto;
+
+  // Seguro: si no hay pack que arranque en Basica, se mantiene el mejor
+  // candidato de su transmision. Con-bici no se sube a un pack avanzado.
+  if (nivel === 'basica') {
+    return candidatos.find((pack) => nivelDePack(pack) === 'equilibrio') || candidatos[0] || null;
+  }
+  return null;
 }
 
 export function motivosPack({ pack = null, calculo = null } = {}) {
@@ -167,12 +217,15 @@ export function motivosPack({ pack = null, calculo = null } = {}) {
   const etapas = etapasKmDelPack(pack);
   const incluyeEquilibrio = etapas.includes('KM 0');
   const incluyePractica = etapas.includes('KM 2');
+  const incluyeAvanzado = incluyeEquilibrioAvanzado(pack);
   motivos.push(
-    incluyeEquilibrio && incluyePractica
-      ? 'Arranca desde Equilibrio y avanza hasta la práctica'
-      : incluyeEquilibrio
-        ? 'Incluye Equilibrio y tu Básica en una sola inscripción'
-        : 'Continúa desde tu Básica y consolida en pista'
+    incluyeAvanzado
+      ? 'Incluye el Equilibrio de 2 días y avanza hasta la práctica'
+      : incluyeEquilibrio && incluyePractica
+        ? 'Arranca desde Equilibrio y avanza hasta la práctica'
+        : incluyeEquilibrio
+          ? 'Incluye Equilibrio y tu Básica en una sola inscripción'
+          : 'Continúa desde tu Básica y consolida en pista'
   );
   if (teoricos > 0) {
     motivos.push(

@@ -287,14 +287,6 @@ export default function PacksPublicosView() {
 
   const transmisiones = useMemo(() => transmisionesDisponibles(packsListos), [packsListos]);
 
-  const equilibrioAvanzado = useMemo(
-    () =>
-      (cursos || []).find((c) => c.tipoCurso === 'equilibrio_avanzado') ||
-      (cursos || []).find((c) => /equilibrio\s+avanzado/i.test(String(c.nombre || ''))) ||
-      null,
-    [cursos]
-  );
-
   useEffect(() => {
     if (transmisiones.length === 0) return;
     if (!transmision || !transmisiones.includes(transmision)) {
@@ -313,9 +305,10 @@ export default function PacksPublicosView() {
       recomendacionPackGuiada({
         packs: packsListos,
         seguroMoto: seguroMoto === true,
+        bicicleta,
         transmision: transmision || 'auto',
       }),
-    [packGuia, packsListos, seguroMoto, transmision]
+    [packGuia, packsListos, seguroMoto, bicicleta, transmision]
   );
 
   const calculoRecomendado = useMemo(
@@ -389,13 +382,8 @@ export default function PacksPublicosView() {
   const elegirSeguro = (valor) => {
     setSeguroMoto(valor);
     setBicicleta(null);
-    if (valor === true) {
-      setTransmision((prev) =>
-        prev && transmisiones.includes(prev) ? prev : transmisiones[0] || null
-      );
-    } else {
-      setTransmision(transmisiones[0] || null);
-    }
+    // La transmision se pregunta siempre; solo se precarga si es la unica.
+    setTransmision(transmisiones.length === 1 ? transmisiones[0] : null);
   };
 
   const volverPregunta = () => {
@@ -404,9 +392,10 @@ export default function PacksPublicosView() {
     setTransmision(transmisiones.length === 1 ? transmisiones[0] : null);
   };
 
+  const respuestaBase =
+    (seguroMoto === false && bicicleta != null) || seguroMoto === true;
   const puedeAvanzarOrientacion =
-    (seguroMoto === false && bicicleta != null) ||
-    (seguroMoto === true && (transmisiones.length === 0 || Boolean(transmision)));
+    respuestaBase && (transmisiones.length === 0 || Boolean(transmision));
 
   const avanzarDesdeOrientacion = () => {
     if (!puedeAvanzarOrientacion) return;
@@ -588,17 +577,8 @@ export default function PacksPublicosView() {
             calculo={calculoRecomendado}
             motivos={motivos}
             anonimo={anonimo}
-            nuncaBicicleta={seguroMoto === false && bicicleta === false}
             onCatalogo={() => setPaso('catalogo')}
             onReset={reiniciarGuia}
-            onVerSesiones={() =>
-              navigate('/sesiones', {
-                state: {
-                  cursoId: equilibrioAvanzado?.id ?? null,
-                  abrirDetalle: Boolean(equilibrioAvanzado?.id),
-                },
-              })
-            }
             errorPacks={errorPacks}
             onReintentarPacks={reintentar}
           />

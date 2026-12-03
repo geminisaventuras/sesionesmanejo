@@ -53,7 +53,12 @@ export default function GuiaOrientacion({
   const esPack = variante === 'pack';
   const hayAuto = tiposDisponibles.includes('auto');
   const haySincro = tiposDisponibles.includes('sincro');
-  const pregunta = seguroMoto == null ? '1 de 2' : '2 de 2';
+  const totalPasos = seguroMoto === false ? 3 : 2;
+  const pasoActual =
+    seguroMoto == null ? 1 : seguroMoto === false && bicicleta == null ? 2 : totalPasos;
+  const pregunta = `${pasoActual} de ${totalPasos}`;
+  const mostrarTransmision =
+    seguroMoto === true || (seguroMoto === false && bicicleta != null);
 
   return (
     <section className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6">
@@ -129,7 +134,7 @@ export default function GuiaOrientacion({
           </div>
         )}
 
-        {seguroMoto === true && (
+        {mostrarTransmision && (
           <div className="via-fade-in mt-5 border-t border-slate-100 pt-4">
             <div className="flex items-start justify-between gap-2">
               <div>

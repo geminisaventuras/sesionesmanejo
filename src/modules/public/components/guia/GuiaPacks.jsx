@@ -15,7 +15,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { duracionCurso, formatearMonto, textoPlano } from '../via/viaDatos';
-import { kmDeCurso, sesionesDelPack } from '../packs-via/packsViaDatos';
+import { incluyeEquilibrioAvanzado, kmDeCurso, sesionesDelPack } from '../packs-via/packsViaDatos';
 
 function teoricosDe(pack) {
   if (Number.isInteger(pack?.teoricosCount) && pack.teoricosCount >= 0) return pack.teoricosCount;
@@ -74,7 +74,7 @@ export function GuiaEntradaPacks({ onElegir, onCatalogo, sedes = [] }) {
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-black">Ayúdame a elegir</span>
               <span className="mt-0.5 block text-[11px] font-semibold text-blue-100">
-                2 preguntas y te digo qué pack encaja
+                2 o 3 preguntas y te digo qué pack encaja
               </span>
             </span>
             <ArrowRight size={18} aria-hidden="true" />
@@ -96,13 +96,13 @@ export function GuiaEntradaPacks({ onElegir, onCatalogo, sedes = [] }) {
         </div>
 
         <p className="mt-3 text-[11px] font-semibold text-slate-400">
-          Son 2 preguntas. Puedes cambiarlas cuando quieras.
+          Son 2 preguntas (3 si nunca has manejado bicicleta). Puedes cambiarlas cuando quieras.
         </p>
       </div>
 
       <div className="mt-4 grid grid-cols-3 gap-2">
         {[
-          ['1', 'Responde 2 preguntas'],
+          ['1', 'Responde 2 o 3 preguntas'],
           ['2', 'Elige sede y total'],
           ['3', 'Inscríbete'],
         ].map(([numero, texto]) => (
@@ -132,10 +132,8 @@ export function GuiaRecomendacionPack({
   calculo,
   motivos = [],
   anonimo = true,
-  nuncaBicicleta = false,
   onCatalogo,
   onReset,
-  onVerSesiones,
   errorPacks = null,
   onReintentarPacks,
 }) {
@@ -265,20 +263,12 @@ export function GuiaRecomendacionPack({
           </div>
         )}
 
-        {nuncaBicicleta && (
-          <div className="mt-3 rounded-2xl border border-orange-200 bg-[#FFF7ED] p-3.5">
-            <p className="text-xs font-bold leading-relaxed text-[#9A3412]">
-              Si nunca has manejado bicicleta, la sesión de 2 días de Equilibrio es el mejor
-              inicio. Los packs actuales incluyen el Equilibrio de 1 día.
+        {incluyeEquilibrioAvanzado(pack) && (
+          <div className="mt-3 rounded-2xl border border-emerald-200 bg-[#ECFDF5] p-3.5">
+            <p className="text-xs font-bold leading-relaxed text-[#047857]">
+              Incluye el Método de Equilibrio Avanzado (2 días): el mejor inicio si nunca has
+              manejado bicicleta.
             </p>
-            <button
-              type="button"
-              onClick={onVerSesiones}
-              className="mt-2 inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl bg-[#FF6B00] px-3 text-[11px] font-black text-white"
-            >
-              Ver la sesión de 2 días
-              <ArrowRight size={13} aria-hidden="true" />
-            </button>
           </div>
         )}
 
