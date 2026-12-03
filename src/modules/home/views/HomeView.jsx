@@ -5,7 +5,6 @@ import { AppContext } from '../../../context/AppContextValue';
 import { Calendar, ArrowRight, User, Lock, MessageCircle, LogOut, BookOpen, Package, GraduationCap } from 'lucide-react';
 import AppShell from '../../shared/components/AppShell';
 import LegalFooter from '../../shared/components/LegalFooter';
-import { crearFlowId } from '../../inscripcion/hooks/useInscripcionState';
 import { rutaInicioStaff } from '../../shared/utils/rolesUsuario';
 
 const HomeView = () => {
@@ -37,12 +36,12 @@ const HomeView = () => {
 
         <div className="px-6 pb-4 space-y-3 relative z-10 -mt-8 shrink-0">
           {/* Inscribirse - ancho completo */}
-          <button onClick={() => navigate('/inscripcion', { state: { esPack: false, origen: 'publico', entryToken: crearFlowId() } })} className="w-full bg-[#1d4ed8] text-white p-6 rounded-3xl flex items-center justify-between shadow-[0_10px_40px_rgba(29,78,216,0.4)] hover:bg-blue-700 transition-all active:scale-[0.98]">
+          <button onClick={() => navigate('/sesiones?ver=orientacion')} className="w-full bg-[#1d4ed8] text-white p-6 rounded-3xl flex items-center justify-between shadow-[0_10px_40px_rgba(29,78,216,0.4)] hover:bg-blue-700 transition-all active:scale-[0.98]">
             <div className="flex items-center gap-4">
               <Calendar size={28} className="text-white" />
               <div className="text-left">
                 <h3 className="font-bold text-xl leading-none">Inscribirse</h3>
-                <p className="text-blue-200 text-xs mt-1.5 font-medium leading-none">Reserva sesión y fecha.</p>
+                <p className="text-blue-200 text-xs mt-1.5 font-medium leading-none">Te ayudo a elegir tu sesión.</p>
               </div>
             </div>
             <ArrowRight size={24} className="text-white" />
@@ -50,7 +49,7 @@ const HomeView = () => {
 
           {/* Ver Sesiones + Aprende Online - tarjetas compactas */}
           <div className="grid grid-cols-2 gap-3">
-            <button onClick={() => navigate('/sesiones')} className="bg-white text-gray-800 p-4 rounded-3xl flex flex-col justify-between shadow-sm border border-gray-100 hover:border-blue-200 hover:shadow-md transition-all active:scale-[0.98] min-h-[110px]">
+            <button onClick={() => navigate('/sesiones?ver=catalogo')} className="bg-white text-gray-800 p-4 rounded-3xl flex flex-col justify-between shadow-sm border border-gray-100 hover:border-blue-200 hover:shadow-md transition-all active:scale-[0.98] min-h-[110px]">
               <div className="flex items-start justify-between w-full">
                 <div className="w-10 h-10 rounded-2xl bg-blue-50 flex items-center justify-center">
                   <BookOpen size={20} className="text-blue-600" />

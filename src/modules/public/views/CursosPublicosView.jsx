@@ -13,6 +13,8 @@ import { recargosSedeDePack } from '../../inscripcion/utils/packPublico';
 import { etiquetaCortaSede, nombreSedeCanonico } from '../../shared/utils/sedesHelpers';
 import { crearFlowId } from '../../inscripcion/hooks/useInscripcionState';
 import { AppContext } from '../../../context/AppContextValue';
+import { ReservaService } from '../../../services/ReservaService';
+import { useToast } from '../../shared/components/ToastProvider';
 import { ViaModalAvisoBasico, ViaModalDetalle } from '../components/via/ViaModales';
 import {
   esBasico,
@@ -84,6 +86,7 @@ function ErrorRuta({ mensaje, onReintentar }) {
 export default function CursosPublicosView() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { showToast } = useToast();
   const deepLinkAplicado = useRef(null);
   const ctx = useContext(AppContext);
   const [cursos, setCursos] = useState([]);
@@ -97,12 +100,17 @@ export default function CursosPublicosView() {
   const [errorPacks, setErrorPacks] = useState(null);
   const [reintento, setReintento] = useState(0);
 
-  const [paso, setPaso] = useState('entrada');
+  // Accesos directos del home: ?ver=orientacion (Inscribirse) y ?ver=catalogo (Ver Sesiones).
+  const verInicial = new URLSearchParams(location.search).get('ver');
+  const [paso, setPaso] = useState(
+    verInicial === 'orientacion' || verInicial === 'catalogo' ? verInicial : 'entrada'
+  );
   const [seguroMoto, setSeguroMoto] = useState(null);
   const [tipoMoto, setTipoMoto] = useState(null);
   const [bicicleta, setBicicleta] = useState(null);
   const [cursoGuia, setCursoGuia] = useState(null);
   const [sedeActivaId, setSedeActivaId] = useState(null);
+  const [accesoOrientacion, setAccesoOrientacion] = useState(false);
 
   useEffect(() => {
     const cursosRef = collection(db, 'artifacts', APP_ID, 'public', 'data', 'cursos');
@@ -185,6 +193,43 @@ export default function CursosPublicosView() {
 
     return () => unsubscribe();
   }, []);
+
+  // Mismo guard de /inscripcion: un usuario ya registrado (staff o estudiante con
+  // reservas) no entra a la orientación; se le lleva a su panel.
+  const uidAcceso = ctx.fbUser?.uid || null;
+  const rolAcceso = ctx.user?.role || null;
+  useEffect(() => {
+    if (paso !== 'orientacion') return undefined;
+    if (!ctx.authReady) return undefined;
+    if (!uidAcceso) {
+      setAccesoOrientacion(true);
+      return undefined;
+    }
+    let activo = true;
+    (async () => {
+      try {
+        if (rolAcceso === 'admin') { navigate('/admin', { replace: true }); return; }
+        if (rolAcceso === 'instructor') { navigate('/instructor', { replace: true }); return; }
+        if (rolAcceso === 'proveedor') { navigate('/proveedor', { replace: true }); return; }
+
+        const res = await ReservaService.obtenerReservasPorUsuario(uidAcceso);
+        if (!activo) return;
+        const reservas = res?.success ? (res.data || []) : [];
+        if (reservas.length > 0) {
+          showToast('Ya tienes cursos en gestión. Te llevamos a tu portal.', 'info');
+          navigate('/portal-reservas', { replace: true });
+          return;
+        }
+        setAccesoOrientacion(true);
+      } catch (error) {
+        console.warn('[CursosPublicosView] No se pudo validar el acceso a orientación:', error);
+        if (activo) setAccesoOrientacion(true);
+      }
+    })();
+    return () => {
+      activo = false;
+    };
+  }, [paso, ctx.authReady, uidAcceso, rolAcceso, navigate, showToast]);
 
   const catalogos = useMemo(
     () => ({ estados: ctx.estados || [], municipios: ctx.municipios || [], ciudades: ctx.ciudades || [] }),
@@ -558,6 +603,9 @@ export default function CursosPublicosView() {
   }
 
   const errorPacksVisible = errorPacks && packsVia.length === 0 ? errorPacks : null;
+  const verificandoOrientacion =
+    paso === 'orientacion' && (!ctx.authReady || (uidAcceso && !accesoOrientacion));
+  const mostrarOrientacion = paso === 'orientacion' && !verificandoOrientacion;
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-[#F8FAFC] font-sans text-slate-900 antialiased">
@@ -589,7 +637,7 @@ export default function CursosPublicosView() {
           />
         )}
 
-        {paso === 'orientacion' && (
+        {mostrarOrientacion && (
           <GuiaOrientacion
             seguroMoto={seguroMoto}
             tipoMoto={tipoMoto}
@@ -601,6 +649,14 @@ export default function CursosPublicosView() {
             onVolverPregunta={volverPregunta}
             variante="sesion"
           />
+        )}
+
+        {verificandoOrientacion && (
+          <main className="mx-auto w-full max-w-3xl px-4 pb-16 pt-10 sm:px-6">
+            <p className="text-center text-sm font-semibold text-slate-500" role="status">
+              Verificando tu acceso…
+            </p>
+          </main>
         )}
 
         {paso === 'recomendacion' && (
@@ -666,7 +722,7 @@ export default function CursosPublicosView() {
         </div>
       </main>
 
-      {paso !== 'entrada' && paso !== 'catalogo' && (
+      {paso !== 'entrada' && paso !== 'catalogo' && !verificandoOrientacion && (
         <GuiaPieNavegacion
           onBack={volver}
           primaryLabel={primario.label}
