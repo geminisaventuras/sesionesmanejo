@@ -431,13 +431,6 @@ export default function CursosPublicosView() {
     setCursoGuia(null);
   };
 
-  const volverPregunta = () => {
-    setSeguroMoto(null);
-    setBicicleta(null);
-    setTipoMoto(tiposBasicos.length === 1 ? tiposBasicos[0] : null);
-    setCursoGuia(null);
-  };
-
   const puedeAvanzarOrientacion =
     (seguroMoto === false && bicicleta != null) ||
     (seguroMoto === true && (tiposBasicos.length === 0 || Boolean(tipoMoto)));
@@ -646,7 +639,6 @@ export default function CursosPublicosView() {
             onSeguro={elegirSeguro}
             onTipo={elegirTipo}
             onBicicleta={elegirBicicleta}
-            onVolverPregunta={volverPregunta}
             variante="sesion"
           />
         )}

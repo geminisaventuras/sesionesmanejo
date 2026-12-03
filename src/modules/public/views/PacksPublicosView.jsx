@@ -386,12 +386,6 @@ export default function PacksPublicosView() {
     setTransmision(transmisiones.length === 1 ? transmisiones[0] : null);
   };
 
-  const volverPregunta = () => {
-    setSeguroMoto(null);
-    setBicicleta(null);
-    setTransmision(transmisiones.length === 1 ? transmisiones[0] : null);
-  };
-
   const respuestaBase =
     (seguroMoto === false && bicicleta != null) || seguroMoto === true;
   const puedeAvanzarOrientacion =
@@ -566,7 +560,6 @@ export default function PacksPublicosView() {
             onSeguro={elegirSeguro}
             onTipo={setTransmision}
             onBicicleta={setBicicleta}
-            onVolverPregunta={volverPregunta}
             variante="pack"
           />
         )}
