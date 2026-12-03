@@ -2,14 +2,14 @@
 import { useContext, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ArrowDownLeft, ArrowUpRight, BarChart3, Clock, Landmark, PlusCircle, Receipt, Users, Wallet
+  ArrowDownLeft, ArrowUpRight, BarChart3, Clock, Landmark, PiggyBank, PlusCircle, Receipt, Users, Wallet
 } from 'lucide-react';
 import { AppContext } from '../../../context/AppContextValue';
 import { formatearMonto } from '../../shared/utils/currency';
 import { Button } from '../../../components/UI';
 import { FinEmpty, FinKpi, FinSection, FinanceMovementRow } from './components/FinanceUI';
 import FinanceMovementModal from './components/FinanceMovementModal';
-import { calcularDeudas, calcularResumen, getFinanzasConfig, ordenarMovimientos } from './financeUtils';
+import { calcularDeudas, calcularDisponibilidad, calcularResumen, getFinanzasConfig, ordenarMovimientos } from './financeUtils';
 
 const FinanceResumen = () => {
   const { reservas, instructores, proveedores, config, movimientos, saveMovimiento } = useContext(AppContext);
@@ -25,6 +25,10 @@ const FinanceResumen = () => {
   );
   const recientes = useMemo(() => ordenarMovimientos(movimientos).slice(0, 6), [movimientos]);
   const pendientes = useMemo(() => (reservas || []).filter((r) => r.estadoPago === 'Pendiente').length, [reservas]);
+  const disponibilidad = useMemo(
+    () => calcularDisponibilidad({ reservas, instructores, proveedores, movimientos, config }),
+    [reservas, instructores, proveedores, movimientos, config]
+  );
 
   const dias = useMemo(() => {
     const lista = [];
@@ -46,11 +50,24 @@ const FinanceResumen = () => {
 
   return (
     <div className="space-y-4 tab-transition">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <FinKpi label="Ingresos del mes" value={formatearMonto(resumen.ingresosCaja, moneda)} icon={ArrowDownLeft} tone="emerald" hint="Caja registrada" />
         <FinKpi label="Egresos del mes" value={formatearMonto(resumen.egresosCaja, moneda)} icon={ArrowUpRight} tone="rose" hint="Pagos y gastos" />
         <FinKpi label="Utilidad de caja" value={formatearMonto(resumen.utilidadCaja, moneda)} icon={BarChart3} tone="blue" hint={`${Math.round(resumen.margen)}% margen`} />
         <FinKpi label="Por pagar personal" value={formatearMonto(deudas.total, moneda)} icon={Clock} tone="amber" hint={`${deudas.deudasInst.length + deudas.deudasProv.length} personas`} />
+        <FinKpi
+          label="Libre para operar"
+          value={formatearMonto(disponibilidad.libre, moneda)}
+          icon={PiggyBank}
+          tone={disponibilidad.libre >= 0 ? 'emerald' : 'rose'}
+          hint={disponibilidad.libre >= 0 ? 'Disponible' : 'En déficit'}
+        />
+      </div>
+
+      <div className="flex justify-end">
+        <button type="button" onClick={() => navigate('/admin/finanzas/disponibilidad')} className="text-xs font-bold text-blue-600 hover:underline">
+          Ver disponibilidad →
+        </button>
       </div>
 
       <div className="grid md:grid-cols-3 gap-4">

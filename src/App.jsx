@@ -49,6 +49,7 @@ const ProgresoAcademicoView = React.lazy(() => import('./modules/shared/views/Pr
 const AdminOcupacion = React.lazy(() => import('./modules/admin/components/AdminOcupacion'));
 const FinanceLayout = React.lazy(() => import('./modules/admin/finance/FinanceLayout'));
 const FinanceResumen = React.lazy(() => import('./modules/admin/finance/FinanceResumen'));
+const FinanceDisponibilidad = React.lazy(() => import('./modules/admin/finance/FinanceDisponibilidad'));
 const FinanceIngresos = React.lazy(() => import('./modules/admin/finance/FinanceIngresos'));
 const FinanceComisiones = React.lazy(() => import('./modules/admin/finance/FinanceComisiones'));
 const FinanceGastos = React.lazy(() => import('./modules/admin/finance/FinanceGastos'));
@@ -341,6 +342,7 @@ function App() {
           }>
             <Route index element={<Navigate to="resumen" replace />} />
             <Route path="resumen" element={<FinanceResumen />} />
+            <Route path="disponibilidad" element={<FinanceDisponibilidad />} />
             <Route path="ingresos" element={<FinanceIngresos />} />
             <Route path="comisiones" element={<FinanceComisiones />} />
             <Route path="gastos" element={<FinanceGastos />} />

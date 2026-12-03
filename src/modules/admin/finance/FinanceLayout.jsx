@@ -7,11 +7,12 @@ import DashboardHeader from '../../shared/components/DashboardHeader';
 import DashboardFooter from '../../shared/components/DashboardFooter';
 import {
   Activity, ArrowDownLeft, BarChart3, BookOpen, Calendar, Landmark,
-  LayoutDashboard, List, Receipt, Settings, Users, Wallet
+  LayoutDashboard, List, Lock, Receipt, Settings, Users, Wallet
 } from 'lucide-react';
 
 const NAV = [
   { path: '/admin/finanzas/resumen', label: 'Resumen', icon: LayoutDashboard },
+  { path: '/admin/finanzas/disponibilidad', label: 'Disponibilidad', icon: Lock },
   { path: '/admin/finanzas/ingresos', label: 'Ingresos', icon: ArrowDownLeft },
   { path: '/admin/finanzas/comisiones', label: 'Comisiones', icon: Users },
   { path: '/admin/finanzas/gastos', label: 'Gastos', icon: Receipt },

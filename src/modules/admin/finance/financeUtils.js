@@ -3,9 +3,12 @@ import {
   comisionInstructorReserva,
   comisionInstructorTotal,
   comisionProveedorReserva,
+  asignacionesPendientesInstructor,
+  construirAsignacionesInstructor,
   construirAsignacionesProveedor,
   esPendienteInstructor
 } from '../../shared/utils/finanzasHelpers.js';
+import { getEstadoLogico } from '../../shared/utils/estadoHelpers.js';
 import { formatearMonto } from '../../shared/utils/currency.js';
 import {
   obtenerFechaVenezuela,
@@ -13,6 +16,75 @@ import {
   inicioSemanaVenezuela
 } from '../../shared/utils/zonahoraria.js';
 import { CATEGORIAS, FINANZAS_DEFAULT, etiquetaCategoria, tipoCategoria } from './financeConstants.js';
+
+// Disponibilidad financiera: dinero cobrado menos lo comprometido. Es puro y
+// no escribe Firestore. El bloqueo se decide por estado lógico, no por fecha.
+const ESTADOS_BLOQUEADOS = new Set(['asignada', 'en_curso', 'ausente', 'tiempo_pendiente']);
+const DIAS_COMISION_VENCIDA = 7;
+
+const numero = (valor, fallback = 0) => {
+  const n = Number(valor);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+const redondear2 = (valor) => Math.round((numero(valor) + Number.EPSILON) * 100) / 100;
+
+const RE_FECHA_DIA = /^(\d{4}-\d{2}-\d{2})/;
+
+const fechaClave = (valor) => {
+  if (!valor) return null;
+  if (typeof valor === 'string') {
+    const coincidencia = RE_FECHA_DIA.exec(valor);
+    return coincidencia ? coincidencia[1] : null;
+  }
+  if (typeof valor?.toDate === 'function') return obtenerFechaVenezuela(valor.toDate());
+  if (valor instanceof Date) return obtenerFechaVenezuela(valor);
+  return null;
+};
+
+const hoyClaveDe = (hoy) => {
+  if (!hoy) return obtenerFechaVenezuela();
+  if (typeof hoy === 'string') {
+    const coincidencia = RE_FECHA_DIA.exec(hoy);
+    if (coincidencia) return coincidencia[1];
+  }
+  return obtenerFechaVenezuela(hoy);
+};
+
+const diasCalendario = (desde, hasta) => {
+  if (!desde || !hasta) return null;
+  const [anioA, mesA, diaA] = desde.split('-').map(Number);
+  const [anioB, mesB, diaB] = hasta.split('-').map(Number);
+  if ([anioA, mesA, diaA, anioB, mesB, diaB].some((valor) => !Number.isFinite(valor))) return null;
+  const inicio = Date.UTC(anioA, mesA - 1, diaA, 12);
+  const fin = Date.UTC(anioB, mesB - 1, diaB, 12);
+  return Math.round((fin - inicio) / 86400000);
+};
+
+const fechaMayor = (a, b) => {
+  if (!a) return b || null;
+  if (!b) return a;
+  return a >= b ? a : b;
+};
+
+const tieneId = (valor) => valor != null && valor !== '';
+
+const saldoAsignacion = (asignacion) => Math.max(
+  0,
+  numero(asignacion?.monto) - numero(asignacion?.montoPagado)
+);
+
+const comisionPendienteDeReserva = (reserva, config = {}) => {
+  const instructor = construirAsignacionesInstructor(reserva).some(
+    (asignacion) => tieneId(asignacion.instructorId) && saldoAsignacion(asignacion) > 0
+  );
+  if (instructor) return true;
+  return construirAsignacionesProveedor(reserva, config).some(
+    (asignacion) => asignacion.pagado !== true &&
+      tieneId(asignacion.proveedorId) &&
+      numero(asignacion.monto) > 0
+  );
+};
 
 // Alias históricos del módulo financiero: delegan en los helpers compartidos de America/Caracas.
 export const hoyVET = (fecha = new Date()) => obtenerFechaVenezuela(fecha);
@@ -132,6 +204,214 @@ export const calcularResumen = ({ reservas = [], movimientos = [], config = {} }
     margen: ingresosCaja > 0 ? (utilidadCaja / ingresosCaja) * 100 : 0,
     deudasPersonal: deudas.total,
     movimientosMes: delMes
+  };
+};
+
+/**
+ * Disponibilidad financiera de solo lectura (T-198 / FT-102).
+ * - cajaCobrada: histórico de movimientos (ingreso - egreso).
+ * - bloqueadoSesiones: monto de reservas aprobadas aún no completadas.
+ * - porPagarActores: comisiones pendientes de reservas ya completadas.
+ * - libre: cajaCobrada - bloqueadoSesiones - porPagarActores.
+ * Las comisiones de sesiones futuras NO se suman aparte: ya viven en el bloqueo.
+ * Pura: no lee ni escribe Firestore.
+ */
+export const calcularDisponibilidad = ({
+  reservas = [],
+  instructores = [],
+  proveedores = [],
+  movimientos = [],
+  config = {},
+  hoy = obtenerFechaVenezuela()
+} = {}) => {
+  const hoyClave = hoyClaveDe(hoy);
+  const moneda = config.monedaPagoStaff || 'USD';
+
+  const analisis = (reservas || []).map((reserva) => {
+    const estadoLogico = getEstadoLogico(reserva);
+    const bloqueada = reserva?.estadoPago === 'Aprobado' && ESTADOS_BLOQUEADOS.has(estadoLogico);
+    const monto = redondear2(numero(reserva?.pagoTotalMoneda) || numero(reserva?.precio));
+    const comisionInstructor = redondear2(comisionInstructorTotal(reserva));
+    const comisionProveedor = redondear2(comisionProveedorReserva(reserva, config));
+    const fecha = fechaClave(reserva?.fecha);
+    const fecha2 = fechaClave(reserva?.fecha2);
+    const referencia = fechaMayor(fecha, fecha2);
+    const diasParaLiberar = referencia == null ? null : Math.max(0, diasCalendario(hoyClave, referencia));
+
+    return {
+      reserva,
+      sesion: {
+        reservaId: reserva?.id ?? null,
+        estudiante: `${reserva?.nombre || ''} ${reserva?.apellido || ''}`.trim(),
+        cursoId: reserva?.cursoId ?? null,
+        fecha,
+        fecha2,
+        estadoPago: reserva?.estadoPago ?? null,
+        estadoCurso: reserva?.estadoCurso ?? null,
+        estadoLogico,
+        monto,
+        comisionInstructor,
+        comisionProveedor,
+        margen: redondear2(monto - comisionInstructor - comisionProveedor),
+        tutorId: reserva?.instructorId ?? null,
+        proveedorId: reserva?.proveedorId ?? null,
+        diasParaLiberar,
+        bloqueada,
+        motivo: bloqueada ? estadoLogico : null
+      }
+    };
+  });
+
+  const sesiones = analisis.map((item) => item.sesion);
+
+  const bloqueadoSesiones = redondear2(
+    analisis.reduce((acc, item) => acc + (item.sesion.bloqueada ? item.sesion.monto : 0), 0)
+  );
+
+  const cajaCobrada = redondear2(
+    (movimientos || []).reduce((acc, movimiento) => {
+      const monto = numero(movimiento?.monto);
+      if (movimiento?.tipo === 'ingreso') return acc + monto;
+      if (movimiento?.tipo === 'egreso') return acc - monto;
+      return acc;
+    }, 0)
+  );
+
+  const comisiones = [];
+
+  (instructores || []).forEach((instructor) => {
+    if (!tieneId(instructor?.id)) return;
+    let monto = 0;
+    const reservaIds = new Set();
+    analisis.forEach(({ reserva, sesion }) => {
+      if (sesion.estadoLogico !== 'completado') return;
+      // El colaborador no cobra automáticamente: solo la asignación del tutor
+      // (pagosInstructorDia, involucrados o instructorId) y su saldo pendiente.
+      asignacionesPendientesInstructor(reserva, instructor.id).forEach((asignacion) => {
+        const saldo = saldoAsignacion(asignacion);
+        if (!(saldo > 0)) return;
+        monto += saldo;
+        if (tieneId(reserva?.id)) reservaIds.add(reserva.id);
+      });
+    });
+    monto = redondear2(monto);
+    if (monto > 0) {
+      comisiones.push({
+        staffId: instructor.id,
+        nombre: instructor.nombre || instructor.name || '',
+        tipo: 'instructor',
+        monto,
+        reservaIds: [...reservaIds]
+      });
+    }
+  });
+
+  (proveedores || []).forEach((proveedor) => {
+    if (!tieneId(proveedor?.id)) return;
+    let monto = 0;
+    const reservaIds = new Set();
+    analisis.forEach(({ reserva, sesion }) => {
+      if (sesion.estadoLogico !== 'completado') return;
+      construirAsignacionesProveedor(reserva, config).forEach((asignacion) => {
+        if (asignacion.pagado === true) return;
+        if (!tieneId(asignacion.proveedorId)) return;
+        if (String(asignacion.proveedorId) !== String(proveedor.id)) return;
+        const parte = numero(asignacion.monto);
+        if (!(parte > 0)) return;
+        monto += parte;
+        if (tieneId(reserva?.id)) reservaIds.add(reserva.id);
+      });
+    });
+    monto = redondear2(monto);
+    if (monto > 0) {
+      comisiones.push({
+        staffId: proveedor.id,
+        nombre: proveedor.nombre || proveedor.name || '',
+        tipo: 'proveedor',
+        monto,
+        reservaIds: [...reservaIds]
+      });
+    }
+  });
+
+  const porPagarActores = redondear2(
+    comisiones.reduce((acc, comision) => acc + comision.monto, 0)
+  );
+  const libre = redondear2(cajaCobrada - bloqueadoSesiones - porPagarActores);
+
+  const alertas = [];
+
+  analisis.forEach(({ reserva, sesion }) => {
+    const reservaId = sesion.reservaId;
+    const montoReserva = numero(reserva?.pagoTotalMoneda) || numero(reserva?.precio);
+    const fechaReferencia = fechaClave(reserva?.fecha) || fechaClave(reserva?.fecha2);
+
+    if (sesion.estadoPago === 'Cancelado' && montoReserva > 0) {
+      alertas.push({
+        tipo: 'cancelada_pago_retenido',
+        severidad: 'alta',
+        mensaje: `La reserva ${reservaId ?? ''} está cancelada y conserva un pago de ${redondear2(montoReserva).toFixed(2)} ${moneda}.`,
+        reservaId
+      });
+    }
+
+    if (sesion.bloqueada) {
+      if (fechaReferencia && fechaReferencia < hoyClave) {
+        alertas.push({
+          tipo: 'sesion_vencida',
+          severidad: 'media',
+          mensaje: `La reserva ${reservaId ?? ''} sigue bloqueada y su fecha (${fechaReferencia}) ya pasó.`,
+          reservaId
+        });
+      }
+      if (!tieneId(reserva?.instructorId) && !reserva?.pagosInstructorDia) {
+        alertas.push({
+          tipo: 'sin_tutor',
+          severidad: 'alta',
+          mensaje: `La reserva ${reservaId ?? ''} está bloqueada y no tiene tutor asignado.`,
+          reservaId
+        });
+      }
+      if (reserva?.traeMoto !== true && !tieneId(reserva?.proveedorId)) {
+        alertas.push({
+          tipo: 'sin_proveedor',
+          severidad: 'media',
+          mensaje: `La reserva ${reservaId ?? ''} está bloqueada, no incluye moto y no tiene proveedor asignado.`,
+          reservaId
+        });
+      }
+    }
+
+    if (sesion.estadoLogico === 'completado' && comisionPendienteDeReserva(reserva, config)) {
+      const dias = fechaReferencia ? diasCalendario(fechaReferencia, hoyClave) : null;
+      if (dias != null && dias > DIAS_COMISION_VENCIDA) {
+        alertas.push({
+          tipo: 'comision_vencida',
+          severidad: 'media',
+          mensaje: `La comisión de la reserva ${reservaId ?? ''} sigue pendiente más de ${DIAS_COMISION_VENCIDA} días después de la sesión.`,
+          reservaId
+        });
+      }
+    }
+  });
+
+  if (libre < 0) {
+    alertas.push({
+      tipo: 'caja_libre_negativa',
+      severidad: 'alta',
+      mensaje: `La caja libre es negativa (${libre.toFixed(2)} ${moneda}).`
+    });
+  }
+
+  return {
+    moneda,
+    cajaCobrada,
+    bloqueadoSesiones,
+    porPagarActores,
+    libre,
+    sesiones,
+    comisiones,
+    alertas
   };
 };
 
