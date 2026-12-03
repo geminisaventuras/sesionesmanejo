@@ -68,7 +68,10 @@ function textoNormalizado(valor) {
 export function esCursoEquilibrioAvanzado(curso) {
   if (!curso || typeof curso !== 'object') return false;
   if (curso.tipoCurso === 'equilibrio_avanzado') return true;
-  return curso.tipoCurso === 'general' && textoNormalizado(curso.nombre).includes('equilibrio avanzado');
+  // ERR-123: en PROD el Equilibrio Avanzado puede seguir con tipoCurso
+  // 'equilibrio' (legacy). El nombre es la señal estable: no se puede
+  // depender de un tipo nuevo ni de que el dato se migre.
+  return textoNormalizado(curso.nombre).includes('equilibrio avanzado');
 }
 
 /**
@@ -192,8 +195,11 @@ export function construirRutaAprendizaje(cursos = [], packs = []) {
       .map((curso) => [String(curso.id), curso])
   );
 
+  // El Equilibrio Avanzado se reconoce por nombre y vive en `extra`; se excluye
+  // de la etapa de Equilibrio para no duplicarlo cuando el dato legacy trae
+  // tipoCurso 'equilibrio' (ERR-123).
   const cursosEquilibrio = cursosNormalizados
-    .filter((curso) => curso.tipoCurso === 'equilibrio')
+    .filter((curso) => curso.tipoCurso === 'equilibrio' && !esCursoEquilibrioAvanzado(curso))
     .sort(compararCursos);
 
   const cursosBasicos = cursosNormalizados
