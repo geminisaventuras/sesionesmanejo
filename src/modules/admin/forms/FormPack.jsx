@@ -6,6 +6,7 @@ import { AppContext } from '../../../context/AppContextValue';
 import { Button, Input } from '../../../components/UI';
 import { calcularPreciosPack } from '../../inscripcion/utils/packPricing.js';
 import { construirPackPublico } from '../../inscripcion/utils/packPublico.js';
+import { resolverSeleccionPack, describirCursosInvalidos } from '../utils/seleccionCursosPack.js';
 import { ChevronLeft, ArrowUp, ArrowDown, GripVertical, Plus, X, MapPin, GraduationCap } from 'lucide-react';
 import { nombreSedeCanonico } from '../../shared/utils/sedesHelpers';
 
@@ -15,7 +16,7 @@ const FormPack = memo(({ item, onSave, onCancel }) => {
   const { cursos, cursosTeoricos, sedes, refreshCatalogos, user } = useContext(AppContext);
     const [form, setForm] = useState(
     item?.id
-      ? { ...item, cursoIds: item.cursoIds || [], sedesPermitidas: item.sedesPermitidas || [], cursosTeoricosIncluidos: item.cursosTeoricosIncluidos || [], sumarTeoricosAlPrecio: item.sumarTeoricosAlPrecio === true }
+      ? { ...item, cursoIds: (item.cursoIds || []).map(String), sedesPermitidas: item.sedesPermitidas || [], cursosTeoricosIncluidos: item.cursosTeoricosIncluidos || [], sumarTeoricosAlPrecio: item.sumarTeoricosAlPrecio === true }
       : {
           id: '',
           nombre: '',
@@ -38,9 +39,11 @@ const FormPack = memo(({ item, onSave, onCancel }) => {
   const cursosActivos = (cursos || []).filter(c => c.activo !== false);
   const sedesActivas = (sedes || []).filter(s => s.activo !== false);
 
-  const cursosSeleccionados = form.cursoIds
-    .map(id => cursosActivos.find(c => String(c.id) === String(id)))
-    .filter(Boolean);
+  // ERR-116: resolver contra TODO el catálogo (no solo activos) para mostrar y
+  // nombrar cursos inactivos o inexistentes en vez de ocultarlos y bloquear con
+  // un mensaje genérico. El snapshot de precios sigue usando solo activos.
+  const { seleccionadosDetalle, cursosInvalidos, cursosSeleccionados } =
+    resolverSeleccionPack(form.cursoIds, cursos);
   const cursosDisponibles = cursosActivos.filter(
     c => !form.cursoIds.includes(String(c.id))
   );
@@ -174,8 +177,8 @@ const FormPack = memo(({ item, onSave, onCancel }) => {
       alert('El descuento porcentual no puede ser 100% o más');
       return;
     }
-    if (cursosSeleccionados.length !== form.cursoIds.length) {
-      alert('Hay cursos del pack que ya no existen en el catálogo. Quita o reemplaza esos cursos.');
+    if (cursosInvalidos.length > 0) {
+      alert(`El pack incluye cursos que no se pueden ofrecer (${describirCursosInvalidos(cursosInvalidos)}). Quítalos de la lista y guarda de nuevo.`);
       return;
     }
     if (form.sumarTeoricosAlPrecio && cursosTeoricosSeleccionados.length !== (form.cursosTeoricosIncluidos || []).length) {
@@ -319,55 +322,68 @@ const FormPack = memo(({ item, onSave, onCancel }) => {
 
       <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
         <h4 className="text-xs font-black text-gray-700 uppercase tracking-wider mb-2">
-          Cursos incluidos ({cursosSeleccionados.length})
+          Cursos incluidos ({seleccionadosDetalle.length})
         </h4>
 
-        {cursosSeleccionados.length === 0 ? (
+        {seleccionadosDetalle.length === 0 ? (
           <p className="text-xs text-gray-500 text-center py-3">Sin cursos. Agrega al menos uno.</p>
         ) : (
           <div className="space-y-2 mb-3">
-            {cursosSeleccionados.map((curso, idx) => (
-              <div
-                key={curso.id}
-                draggable
-                onDragStart={() => handleDragStart(idx)}
-                onDragOver={handleDragOver}
-                onDrop={() => handleDrop(idx)}
-                className="flex items-center gap-2 bg-white p-2 rounded-lg border border-gray-200 cursor-grab active:cursor-grabbing"
-              >
-                <GripVertical size={16} className="text-gray-400 flex-shrink-0" />
-                <span className="text-xs font-bold text-gray-500 w-4">{idx + 1}.</span>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-gray-900 truncate">{curso.nombre}</p>
-                  <p className="text-[10px] text-gray-500">${curso.precioBase} · {curso.duracionTotal || 0} min</p>
+            {seleccionadosDetalle.map((item, idx) => {
+              const curso = item.curso;
+              const inactivo = !!curso && !item.activo;
+              return (
+                <div
+                  key={item.id}
+                  draggable
+                  onDragStart={() => handleDragStart(idx)}
+                  onDragOver={handleDragOver}
+                  onDrop={() => handleDrop(idx)}
+                  className={`flex items-center gap-2 p-2 rounded-lg border cursor-grab active:cursor-grabbing ${
+                    item.activo ? 'bg-white border-gray-200' : 'bg-amber-50 border-amber-300'
+                  }`}
+                >
+                  <GripVertical size={16} className="text-gray-400 flex-shrink-0" />
+                  <span className="text-xs font-bold text-gray-500 w-4">{idx + 1}.</span>
+                  <div className="flex-1 min-w-0">
+                    <p className={`text-sm font-bold truncate ${item.activo ? 'text-gray-900' : 'text-amber-900'}`}>
+                      {curso ? curso.nombre : 'Curso no disponible'}
+                    </p>
+                    <p className="text-[10px] text-gray-500">
+                      {curso
+                        ? `$${curso.precioBase} · ${curso.duracionTotal || 0} min`
+                        : 'No existe en el catálogo'}
+                      {inactivo ? ' · Inactivo: quítalo para guardar' : ''}
+                    </p>
+                  </div>
+                  <div className="flex gap-0.5 flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => moverArriba(idx)}
+                      disabled={idx === 0}
+                      className="p-1 rounded hover:bg-gray-100 disabled:opacity-30"
+                    >
+                      <ArrowUp size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moverAbajo(idx)}
+                      disabled={idx === seleccionadosDetalle.length - 1}
+                      className="p-1 rounded hover:bg-gray-100 disabled:opacity-30"
+                    >
+                      <ArrowDown size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => quitarCurso(idx)}
+                      className="p-1 rounded hover:bg-red-50 text-red-500"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex gap-0.5 flex-shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => moverArriba(idx)}
-                    disabled={idx === 0}
-                    className="p-1 rounded hover:bg-gray-100 disabled:opacity-30"
-                  >
-                    <ArrowUp size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => moverAbajo(idx)}
-                    disabled={idx === cursosSeleccionados.length - 1}
-                    className="p-1 rounded hover:bg-gray-100 disabled:opacity-30"
-                  >
-                    <ArrowDown size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => quitarCurso(idx)}
-                    className="p-1 rounded hover:bg-red-50 text-red-500"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
