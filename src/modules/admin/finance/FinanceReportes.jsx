@@ -1,17 +1,19 @@
-// @build: 2026-11-19 | id: FINANCE-REPORTES | desc: Reportes de caja, comisiones e impuestos
+// @build: 2026-12-03 | id: FINANCE-REPORTES | desc: Reportes de caja, comisiones e impuestos con corte operativo
 import { useContext, useMemo, useState } from 'react';
 import { BarChart3, Download, Landmark, Users, Wallet } from 'lucide-react';
 import { AppContext } from '../../../context/AppContextValue';
 import { formatearMonto } from '../../shared/utils/currency';
 import { FinCard, FinEmpty, FinKpi, FinSection } from './components/FinanceUI';
-import { calcularDeudas, calcularResumen, descargarCSV, filtrarMovimientos, inicioMesVET, resumenPorCategoria } from './financeUtils';
+import { aplicarCorte, calcularDeudas, calcularResumen, descargarCSV, filtrarMovimientos, inicioMesVET, resumenPorCategoria } from './financeUtils';
+import { formatearFechaCorte, useFinanceCorte } from './useFinanceCorte';
 
 const FinanceReportes = () => {
   const { movimientos, reservas, instructores, proveedores, config } = useContext(AppContext);
+  const { corte, verHistorico } = useFinanceCorte();
   const moneda = config?.monedaPagoStaff || 'USD';
   const [periodo, setPeriodo] = useState('mes');
 
-  const desde = useMemo(() => {
+  const desdeBase = useMemo(() => {
     if (periodo === 'mes') return inicioMesVET();
     if (periodo === '7d') {
       const d = new Date();
@@ -26,9 +28,21 @@ const FinanceReportes = () => {
     return '';
   }, [periodo]);
 
+  const desde = useMemo(() => {
+    if (verHistorico) return desdeBase;
+    const corteFecha = corte.fecha || '';
+    if (!desdeBase) return corteFecha;
+    if (!corteFecha) return desdeBase;
+    return desdeBase > corteFecha ? desdeBase : corteFecha;
+  }, [desdeBase, verHistorico, corte]);
+
+  const reservasBase = useMemo(
+    () => (verHistorico ? reservas : aplicarCorte(reservas, corte, { campo: 'fechaSesion' })),
+    [reservas, verHistorico, corte]
+  );
   const movs = useMemo(() => filtrarMovimientos(movimientos, { desde }), [movimientos, desde]);
-  const resumen = useMemo(() => calcularResumen({ reservas, movimientos: movs, config }), [reservas, movs, config]);
-  const deudas = useMemo(() => calcularDeudas({ reservas, instructores, proveedores, config }), [reservas, instructores, proveedores, config]);
+  const resumen = useMemo(() => calcularResumen({ reservas: reservasBase, movimientos: movs, config }), [reservasBase, movs, config]);
+  const deudas = useMemo(() => calcularDeudas({ reservas: reservasBase, instructores, proveedores, config }), [reservasBase, instructores, proveedores, config]);
   const categorias = useMemo(() => resumenPorCategoria(movs), [movs]);
   const ingresos = movs.filter((m) => m.tipo === 'ingreso').reduce((a, m) => a + m.monto, 0);
   const egresos = movs.filter((m) => m.tipo === 'egreso').reduce((a, m) => a + m.monto, 0);
@@ -55,6 +69,12 @@ const FinanceReportes = () => {
           <option value="todo">Todo</option>
         </select>
       </div>
+
+      <p className="text-[11px] font-bold text-slate-500">
+        {verHistorico
+          ? 'Histórico completo'
+          : (corte.activo ? `Operativo desde ${formatearFechaCorte(corte.fecha)}` : 'Sin corte activo')}
+      </p>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <FinKpi label="Ingresos" value={formatearMonto(ingresos, moneda)} icon={BarChart3} tone="emerald" />

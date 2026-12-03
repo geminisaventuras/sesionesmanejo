@@ -1,16 +1,17 @@
-// @build: 2026-11-19 | id: FINANCE-CONFIGURACION | desc: Configuración financiera y datos fiscales del IVA
+// @build: 2026-12-03 | id: FINANCE-CONFIGURACION | desc: Configuración financiera, datos fiscales del IVA y corte operativo
 import { useContext, useEffect, useState } from 'react';
-import { Landmark, Save, ShieldAlert } from 'lucide-react';
+import { Landmark, Save, Scissors, ShieldAlert } from 'lucide-react';
 import { AppContext } from '../../../context/AppContextValue';
 import { Button, Input } from '../../../components/UI';
 import { useToast } from '../../shared/components/ToastProvider';
 import { FinBadge, FinSection } from './components/FinanceUI';
-import { getFinanzasConfig } from './financeUtils';
+import { getCorteFinanzas, getFinanzasConfig } from './financeUtils';
 
 const FinanceConfiguracion = () => {
   const { config, saveConfig } = useContext(AppContext);
   const { showToast } = useToast();
   const finanzas = getFinanzasConfig(config);
+  const corteInicial = getCorteFinanzas(config);
   const [guardando, setGuardando] = useState(false);
   const [form, setForm] = useState({
     monedaPagoStaff: config?.monedaPagoStaff || 'USD',
@@ -19,11 +20,17 @@ const FinanceConfiguracion = () => {
     tasaEUR: config?.tasaEUR ?? '',
     tasaUSDT: config?.tasaUSDT ?? '',
     pagoProveedor: config?.pagoProveedor ?? '',
-    iva: { ...finanzas.iva }
+    iva: { ...finanzas.iva },
+    corte: {
+      activo: corteInicial.activo,
+      fecha: corteInicial.fecha || '2026-12-01',
+      saldoInicial: corteInicial.saldoInicial
+    }
   });
 
   useEffect(() => {
     const actual = getFinanzasConfig(config);
+    const corteActual = getCorteFinanzas(config);
     setForm({
       monedaPagoStaff: config?.monedaPagoStaff || 'USD',
       monedaCobroClientes: config?.monedaCobroClientes || 'USD',
@@ -31,11 +38,17 @@ const FinanceConfiguracion = () => {
       tasaEUR: config?.tasaEUR ?? '',
       tasaUSDT: config?.tasaUSDT ?? '',
       pagoProveedor: config?.pagoProveedor ?? '',
-      iva: { ...actual.iva }
+      iva: { ...actual.iva },
+      corte: {
+        activo: corteActual.activo,
+        fecha: corteActual.fecha || '2026-12-01',
+        saldoInicial: corteActual.saldoInicial
+      }
     });
   }, [config]);
 
   const setIva = (campo, valor) => setForm((prev) => ({ ...prev, iva: { ...prev.iva, [campo]: valor } }));
+  const setCorte = (campo, valor) => setForm((prev) => ({ ...prev, corte: { ...prev.corte, [campo]: valor } }));
 
   const guardar = async () => {
     setGuardando(true);
@@ -50,6 +63,12 @@ const FinanceConfiguracion = () => {
         pagoProveedor: form.pagoProveedor,
         finanzas: {
           ...(config?.finanzas || {}),
+          corte: {
+            activo: Boolean(form.corte.activo),
+            fecha: form.corte.fecha || '2026-12-01',
+            saldoInicial: Number(form.corte.saldoInicial) || 0,
+            moneda: form.monedaPagoStaff || 'USD'
+          },
           iva: {
             ...form.iva,
             activo: Boolean(form.iva.rif && form.iva.razonSocial),
@@ -92,6 +111,41 @@ const FinanceConfiguracion = () => {
             <p className="text-[11px] text-slate-500 mt-2">Cobro en checkout: <strong>desactivado</strong>.</p>
           </div>
         </div>
+      </FinSection>
+
+      <FinSection title="Corte de cuenta" icon={Scissors} subtitle="El operativo arranca en la fecha de corte; lo anterior queda en Histórico.">
+        <label className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <input
+            type="checkbox"
+            checked={Boolean(form.corte.activo)}
+            onChange={(e) => setCorte('activo', e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+          />
+          <span className="text-sm font-bold text-slate-700">
+            Corte activo
+            <span className="mt-0.5 block text-[11px] font-normal text-slate-500">
+              Si lo desactivas, Finanzas vuelve a mostrar todo el historial como operativo.
+            </span>
+          </span>
+        </label>
+        <div className="mt-3 grid sm:grid-cols-2 gap-x-3">
+          <Input
+            label="Fecha de corte"
+            type="date"
+            value={form.corte.fecha}
+            onChange={(e) => setCorte('fecha', e.target.value)}
+          />
+          <Input
+            label="Saldo inicial"
+            type="number"
+            value={form.corte.saldoInicial}
+            onChange={(e) => setCorte('saldoInicial', e.target.value)}
+            helperText="Se suma una sola vez a la caja operativa; no lo registres también como movimiento."
+          />
+        </div>
+        <p className="mt-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-800">
+          Los movimientos y reservas anteriores al corte quedan en Histórico y no bloquean la caja operativa.
+        </p>
       </FinSection>
 
       <FinSection title="Moneda y tasas" icon={Landmark} subtitle="Valores usados por caja y pagos a personal.">

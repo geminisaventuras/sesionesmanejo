@@ -20,6 +20,7 @@ import { CATEGORIAS, FINANZAS_DEFAULT, etiquetaCategoria, tipoCategoria } from '
 // Disponibilidad financiera: dinero cobrado menos lo comprometido. Es puro y
 // no escribe Firestore. El bloqueo se decide por estado lógico, no por fecha.
 const ESTADOS_BLOQUEADOS = new Set(['asignada', 'en_curso', 'ausente', 'tiempo_pendiente']);
+const CATEGORIAS_GASTO = new Set(['gasto_operativo', 'pago_extra_personal', 'ajuste', 'devolucion']);
 const DIAS_COMISION_VENCIDA = 7;
 
 const numero = (valor, fallback = 0) => {
@@ -68,6 +69,101 @@ const fechaMayor = (a, b) => {
 };
 
 const tieneId = (valor) => valor != null && valor !== '';
+
+const normalizarRango = (valor) => (valor == null || valor === '' ? null : fechaClave(valor));
+
+const dosDigitos = (valor) => String(valor).padStart(2, '0');
+
+/**
+ * Rangos de período para el selector de Disponibilidad. Devuelve límites
+ * `YYYY-MM-DD` en calendario VET; `null` en `desde`/`hasta` significa "todo".
+ */
+export const rangoPeriodo = (clave, {
+  desde = null,
+  hasta = null,
+  hoy = obtenerFechaVenezuela()
+} = {}) => {
+  const hoyClave = hoyClaveDe(hoy);
+  const [anio, mes] = hoyClave.split('-').map(Number);
+
+  if (clave === 'mes_anterior') {
+    const anioAnterior = mes === 1 ? anio - 1 : anio;
+    const mesAnterior = mes === 1 ? 12 : mes - 1;
+    const ultimoDia = new Date(Date.UTC(anio, mes - 1, 0, 12)).getUTCDate();
+    return {
+      desde: `${anioAnterior}-${dosDigitos(mesAnterior)}-01`,
+      hasta: `${anioAnterior}-${dosDigitos(mesAnterior)}-${dosDigitos(ultimoDia)}`,
+      label: 'Mes anterior'
+    };
+  }
+
+  if (clave === 'anio') {
+    return { desde: `${anio}-01-01`, hasta: hoyClave, label: 'Este año' };
+  }
+
+  if (clave === 'todo') {
+    return { desde: null, hasta: null, label: 'Todo' };
+  }
+
+  if (clave === 'personalizado') {
+    return {
+      desde: normalizarRango(desde),
+      hasta: normalizarRango(hasta),
+      label: 'Personalizado'
+    };
+  }
+
+  return { desde: inicioMesVenezuela(hoyClave), hasta: hoyClave, label: 'Este mes' };
+};
+
+/**
+ * Corte operativo de Finanzas (T-200 / FT-104). Default: activo desde
+ * 2026-12-01 con saldo inicial 0. El saldo se suma una sola vez en la vista;
+ * no se incluye en cajaCobrada. Puro: no lee ni escribe Firestore.
+ */
+export const getCorteFinanzas = (config = {}) => {
+  const corte = config?.finanzas?.corte;
+  const corteValido = corte && typeof corte === 'object' ? corte : null;
+  const moneda = corteValido?.moneda || config?.monedaPagoStaff || 'USD';
+
+  if (!corteValido) {
+    return { activo: true, fecha: '2026-12-01', saldoInicial: 0, moneda };
+  }
+
+  if (corteValido.activo === false) {
+    return { activo: false, fecha: null, saldoInicial: 0, moneda };
+  }
+
+  const saldo = Number(corteValido.saldoInicial);
+  return {
+    activo: true,
+    fecha: fechaClave(corteValido.fecha) || '2026-12-01',
+    saldoInicial: Number.isFinite(saldo) ? redondear2(saldo) : 0,
+    moneda
+  };
+};
+
+/**
+ * Filtra el operativo desde el corte. No muta: devuelve un array nuevo.
+ * - campo: 'fechaSesion' usa max(fecha, fecha2); sin fecha válida se excluye.
+ * - campo: 'fecha' usa item.fecha.
+ * Sin corte activo devuelve exactamente el mismo array recibido.
+ */
+export const aplicarCorte = (items, corte, { campo = 'fecha' } = {}) => {
+  if (!corte?.activo || !corte?.fecha) return items;
+  if (!Array.isArray(items)) return [];
+
+  const corteFecha = fechaClave(corte.fecha);
+  if (!corteFecha) return items;
+
+  return items.filter((item) => {
+    const fecha = campo === 'fechaSesion'
+      ? fechaMayor(fechaClave(item?.fecha), fechaClave(item?.fecha2))
+      : fechaClave(item?.fecha);
+    if (!fecha) return false;
+    return fecha >= corteFecha;
+  });
+};
 
 const saldoAsignacion = (asignacion) => Math.max(
   0,
@@ -216,15 +312,25 @@ export const calcularResumen = ({ reservas = [], movimientos = [], config = {} }
  * Las comisiones de sesiones futuras NO se suman aparte: ya viven en el bloqueo.
  * Pura: no lee ni escribe Firestore.
  */
-export const calcularDisponibilidad = ({
-  reservas = [],
-  instructores = [],
-  proveedores = [],
-  movimientos = [],
-  config = {},
-  hoy = obtenerFechaVenezuela()
-} = {}) => {
+export const calcularDisponibilidad = (opciones = {}) => {
+  const opcionesSeguras = opciones || {};
+  const {
+    reservas = [],
+    instructores = [],
+    proveedores = [],
+    movimientos = [],
+    config = {},
+    hoy = obtenerFechaVenezuela(),
+    desde = null,
+    hasta = null
+  } = opcionesSeguras;
   const hoyClave = hoyClaveDe(hoy);
+  const tieneDesde = Object.prototype.hasOwnProperty.call(opcionesSeguras, 'desde');
+  const tieneHasta = Object.prototype.hasOwnProperty.call(opcionesSeguras, 'hasta');
+  const rango = {
+    desde: tieneDesde ? normalizarRango(desde) : inicioMesVenezuela(hoyClave),
+    hasta: tieneHasta ? normalizarRango(hasta) : hoyClave
+  };
   const moneda = config.monedaPagoStaff || 'USD';
 
   const analisis = (reservas || []).map((reserva) => {
@@ -276,6 +382,39 @@ export const calcularDisponibilidad = ({
       return acc;
     }, 0)
   );
+
+  const normalizados = (movimientos || []).map(normalizarMovimiento);
+  const delPeriodo = normalizados.filter((movimiento) => (
+    (!rango.desde || movimiento.fecha >= rango.desde) &&
+    (!rango.hasta || movimiento.fecha <= rango.hasta)
+  ));
+  const movimientosPeriodo = [...delPeriodo].sort(
+    (a, b) => String(b.fecha).localeCompare(String(a.fecha))
+  );
+  const sumarMovimientos = (filtro) => redondear2(
+    movimientosPeriodo
+      .filter(filtro)
+      .reduce((acc, movimiento) => acc + numero(movimiento.monto), 0)
+  );
+  const ingresosPeriodo = sumarMovimientos((movimiento) => movimiento.tipo === 'ingreso');
+  const egresosPeriodo = sumarMovimientos((movimiento) => movimiento.tipo === 'egreso');
+  const periodo = {
+    desde: rango.desde,
+    hasta: rango.hasta,
+    ingresos: ingresosPeriodo,
+    egresos: egresosPeriodo,
+    pagosInstructores: sumarMovimientos(
+      (movimiento) => movimiento.tipo === 'egreso' && movimiento.categoria === 'comision_instructor'
+    ),
+    pagosProveedores: sumarMovimientos(
+      (movimiento) => movimiento.tipo === 'egreso' && movimiento.categoria === 'comision_proveedor'
+    ),
+    gastos: sumarMovimientos(
+      (movimiento) => movimiento.tipo === 'egreso' && CATEGORIAS_GASTO.has(movimiento.categoria)
+    ),
+    resultado: redondear2(ingresosPeriodo - egresosPeriodo),
+    movimientos: movimientosPeriodo
+  };
 
   const comisiones = [];
 
@@ -409,6 +548,7 @@ export const calcularDisponibilidad = ({
     bloqueadoSesiones,
     porPagarActores,
     libre,
+    periodo,
     sesiones,
     comisiones,
     alertas

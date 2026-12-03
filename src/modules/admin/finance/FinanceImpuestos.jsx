@@ -1,4 +1,4 @@
-// @build: 2026-11-19 | id: FINANCE-IMPUESTOS | desc: Control de impuestos y modo preparación de IVA
+// @build: 2026-12-03 | id: FINANCE-IMPUESTOS | desc: Control de impuestos y modo preparación de IVA con corte operativo
 import { useContext, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Landmark, PlusCircle, ShieldAlert } from 'lucide-react';
@@ -8,22 +8,32 @@ import { formatearMonto } from '../../shared/utils/currency';
 import { FinBadge, FinEmpty, FinKpi, FinSection, FinanceMovementRow } from './components/FinanceUI';
 import FinanceMovementModal from './components/FinanceMovementModal';
 import { filtrarMovimientos, getFinanzasConfig } from './financeUtils';
+import { formatearFechaCorte, useFinanceCorte } from './useFinanceCorte';
 
 const FinanceImpuestos = () => {
   const { movimientos, saveMovimiento, config } = useContext(AppContext);
+  const { corte, verHistorico } = useFinanceCorte();
   const navigate = useNavigate();
   const moneda = config?.monedaPagoStaff || 'USD';
   const finanzas = getFinanzasConfig(config);
   const [modal, setModal] = useState(false);
 
   const impuestos = useMemo(
-    () => filtrarMovimientos(movimientos, { tipo: 'egreso' }).filter((m) => m.categoria === 'impuesto'),
-    [movimientos]
+    () => filtrarMovimientos(movimientos, {
+      tipo: 'egreso',
+      desde: verHistorico ? '' : (corte.fecha || '')
+    }).filter((m) => m.categoria === 'impuesto'),
+    [movimientos, verHistorico, corte]
   );
   const total = impuestos.reduce((a, m) => a + m.monto, 0);
 
   return (
     <div className="space-y-4 tab-transition">
+      <p className="text-[11px] font-bold text-slate-500">
+        {verHistorico
+          ? 'Histórico completo'
+          : (corte.activo ? `Operativo desde ${formatearFechaCorte(corte.fecha)}` : 'Sin corte activo')}
+      </p>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
         <FinKpi label="Impuestos registrados" value={formatearMonto(total, moneda)} icon={Landmark} tone="amber" hint={`${impuestos.length} movimientos`} />
         <FinKpi label="IVA" value={finanzas.iva.cobrarEnCheckout ? `${finanzas.iva.tasa}% activo` : 'No activo'} icon={ShieldAlert} tone={finanzas.iva.cobrarEnCheckout ? 'emerald' : 'slate'} hint="Cobro en checkout" />

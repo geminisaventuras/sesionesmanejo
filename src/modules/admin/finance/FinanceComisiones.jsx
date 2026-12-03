@@ -1,4 +1,4 @@
-// @build: 2026-11-19 | id: FINANCE-COMISIONES | desc: Bandeja de comisiones y pagos a personal
+// @build: 2026-12-03 | id: FINANCE-COMISIONES | desc: Bandeja de comisiones y pagos a personal con corte operativo
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, Users, Wallet } from 'lucide-react';
@@ -10,13 +10,15 @@ import { Button } from '../../../components/UI';
 import { useToast } from '../../shared/components/ToastProvider';
 import { formatearMonto } from '../../shared/utils/currency';
 import { FinBadge, FinEmpty, FinKpi, FinSection } from './components/FinanceUI';
-import { calcularDeudas } from './financeUtils';
+import { aplicarCorte, calcularDeudas } from './financeUtils';
+import { formatearFechaCorte, useFinanceCorte } from './useFinanceCorte';
 import ModalRegistrarPago from '../components/ModalRegistrarPago';
 import ModalCobrarDeuda from './ModalCobrarDeuda';
 import ModalRechazarSolicitud from './ModalRechazarSolicitud';
 
 const FinanceComisiones = () => {
   const { reservas, instructores, proveedores, metodosPago, config } = useContext(AppContext);
+  const { corte, verHistorico } = useFinanceCorte();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const moneda = config?.monedaPagoStaff || 'USD';
@@ -35,9 +37,14 @@ const FinanceComisiones = () => {
   const [resolviendoSolicitud, setResolviendoSolicitud] = useState('');
   const [solicitudRechazo, setSolicitudRechazo] = useState(null);
 
+  const reservasComisiones = useMemo(
+    () => (verHistorico ? reservas : aplicarCorte(reservas, corte, { campo: 'fechaSesion' })),
+    [reservas, verHistorico, corte]
+  );
+
   const deudas = useMemo(
-    () => calcularDeudas({ reservas, instructores, proveedores, config }),
-    [reservas, instructores, proveedores, config]
+    () => calcularDeudas({ reservas: reservasComisiones, instructores, proveedores, config }),
+    [reservasComisiones, instructores, proveedores, config]
   );
 
   const cargarDeudasApp = async () => {
@@ -165,6 +172,14 @@ const FinanceComisiones = () => {
 
   return (
     <div className="space-y-4 tab-transition">
+      <p className="text-[11px] font-bold text-slate-500">
+        {verHistorico
+          ? 'Histórico completo'
+          : (corte.activo ? `Operativo desde ${formatearFechaCorte(corte.fecha)}` : 'Sin corte activo')}
+      </p>
+      <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+        Las deudas de staff se muestran completas; el corte aplica a las comisiones de reservas.
+      </p>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <FinKpi label="Por pagar" value={formatearMonto(deudas.total, moneda)} icon={Wallet} tone="amber" hint="Instructores + proveedores" />
         <FinKpi label="Instructores" value={formatearMonto(deudas.deudasInst.reduce((a, i) => a + i.deuda, 0), moneda)} icon={Users} tone="blue" hint={`${deudas.deudasInst.length} personas`} />

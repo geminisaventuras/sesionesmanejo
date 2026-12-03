@@ -1,4 +1,4 @@
-// @build: 2026-11-19 | id: FINANCE-INGRESOS | desc: Control de ingresos por reservas e ingresos extra
+// @build: 2026-12-03 | id: FINANCE-INGRESOS | desc: Control de ingresos por reservas e ingresos extra con corte operativo
 import { useContext, useMemo, useState } from 'react';
 import { ArrowDownLeft, BookOpen, PlusCircle } from 'lucide-react';
 import { AppContext } from '../../../context/AppContextValue';
@@ -6,25 +6,41 @@ import { Button } from '../../../components/UI';
 import { formatearMonto } from '../../shared/utils/currency';
 import { FinBadge, FinEmpty, FinKpi, FinSection, FinanceMovementRow } from './components/FinanceUI';
 import FinanceMovementModal from './components/FinanceMovementModal';
-import { filtrarMovimientos, ordenarMovimientos } from './financeUtils';
+import { aplicarCorte, filtrarMovimientos } from './financeUtils';
+import { formatearFechaCorte, useFinanceCorte } from './useFinanceCorte';
 
 const FinanceIngresos = () => {
   const { reservas, movimientos, saveMovimiento, config } = useContext(AppContext);
+  const { corte, verHistorico } = useFinanceCorte();
   const moneda = config?.monedaPagoStaff || 'USD';
   const [tab, setTab] = useState('reservas');
   const [modal, setModal] = useState(false);
 
-  const aprobadas = useMemo(() => (reservas || [])
+  const reservasVisibles = useMemo(
+    () => (verHistorico ? reservas : aplicarCorte(reservas, corte, { campo: 'fechaSesion' })),
+    [reservas, verHistorico, corte]
+  );
+  const movimientosVisibles = useMemo(
+    () => (verHistorico ? movimientos : aplicarCorte(movimientos, corte, { campo: 'fecha' })),
+    [movimientos, verHistorico, corte]
+  );
+
+  const aprobadas = useMemo(() => (reservasVisibles || [])
     .filter((r) => r.estadoPago === 'Aprobado')
-    .sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || ''))), [reservas]);
+    .sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || ''))), [reservasVisibles]);
   const totalReservas = aprobadas.reduce((a, r) => a + (Number(r.pagoTotalMoneda) || 0), 0);
 
-  const extras = useMemo(() => filtrarMovimientos(movimientos, { tipo: 'ingreso' })
-    .filter((m) => m.categoria !== 'ingreso_reserva'), [movimientos]);
+  const extras = useMemo(() => filtrarMovimientos(movimientosVisibles, { tipo: 'ingreso' })
+    .filter((m) => m.categoria !== 'ingreso_reserva'), [movimientosVisibles]);
   const totalExtras = extras.reduce((a, m) => a + m.monto, 0);
 
   return (
     <div className="space-y-4 tab-transition">
+      <p className="text-[11px] font-bold text-slate-500">
+        {verHistorico
+          ? 'Histórico completo'
+          : (corte.activo ? `Operativo desde ${formatearFechaCorte(corte.fecha)}` : 'Sin corte activo')}
+      </p>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
         <FinKpi label="Ingresos por reservas" value={formatearMonto(totalReservas, moneda)} icon={BookOpen} tone="emerald" hint={`${aprobadas.length} reservas aprobadas`} />
         <FinKpi label="Ingresos extra" value={formatearMonto(totalExtras, moneda)} icon={PlusCircle} tone="indigo" hint={`${extras.length} movimientos`} />

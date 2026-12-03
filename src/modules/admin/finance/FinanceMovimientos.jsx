@@ -1,5 +1,5 @@
-// @build: 2026-11-19 | id: FINANCE-MOVIMIENTOS | desc: Libro unificado de movimientos financieros
-import { useContext, useMemo, useState } from 'react';
+// @build: 2026-12-03 | id: FINANCE-MOVIMIENTOS | desc: Libro unificado de movimientos financieros con corte operativo
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { Download, List, PlusCircle, Search } from 'lucide-react';
 import { AppContext } from '../../../context/AppContextValue';
 import { Button } from '../../../components/UI';
@@ -11,17 +11,23 @@ import {
   etiquetaCategoria
 } from './financeConstants';
 import { descargarCSV, filtrarMovimientos } from './financeUtils';
+import { formatearFechaCorte, useFinanceCorte } from './useFinanceCorte';
 
 const FinanceMovimientos = () => {
   const { movimientos, saveMovimiento, config } = useContext(AppContext);
+  const { corte, verHistorico } = useFinanceCorte();
   const moneda = config?.monedaPagoStaff || 'USD';
   const [modal, setModal] = useState(null);
   const [tipo, setTipo] = useState('todos');
   const [categoria, setCategoria] = useState('todas');
-  const [desde, setDesde] = useState('');
+  const [desde, setDesde] = useState(verHistorico ? '' : (corte.fecha || ''));
   const [hasta, setHasta] = useState('');
   const [texto, setTexto] = useState('');
   const [mostrarTodos, setMostrarTodos] = useState(false);
+
+  useEffect(() => {
+    setDesde(verHistorico ? '' : (corte.fecha || ''));
+  }, [verHistorico, corte.fecha]);
 
   const lista = useMemo(
     () => filtrarMovimientos(movimientos, { tipo, categoria, desde, hasta, texto }),
@@ -47,6 +53,11 @@ const FinanceMovimientos = () => {
 
   return (
     <div className="space-y-4 tab-transition">
+      <p className="text-[11px] font-bold text-slate-500">
+        {verHistorico
+          ? 'Histórico completo'
+          : (corte.activo ? `Operativo desde ${formatearFechaCorte(corte.fecha)}` : 'Sin corte activo')}
+      </p>
       <div className="grid grid-cols-3 gap-3">
         <FinKpi label="Ingresos" value={formatearMonto(ingresos, moneda)} icon={PlusCircle} tone="emerald" />
         <FinKpi label="Egresos" value={formatearMonto(egresos, moneda)} icon={Download} tone="rose" />

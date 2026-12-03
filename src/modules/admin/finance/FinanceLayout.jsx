@@ -1,10 +1,13 @@
-// @build: 2026-11-19 | id: FINANCE-LAYOUT | desc: Shell responsive con menú propio del módulo financiero
-import { useCallback, useContext, useMemo } from 'react';
+// @build: 2026-12-03 | id: FINANCE-LAYOUT | desc: Shell responsive con menú propio del módulo financiero y corte operativo
+import { useCallback, useContext, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AppContext } from '../../../context/AppContextValue';
 import AppShell from '../../shared/components/AppShell';
 import DashboardHeader from '../../shared/components/DashboardHeader';
 import DashboardFooter from '../../shared/components/DashboardFooter';
+import { formatearMonto } from '../../shared/utils/currency';
+import { getCorteFinanzas } from './financeUtils';
+import { formatearFechaCorte } from './useFinanceCorte';
 import {
   Activity, ArrowDownLeft, BarChart3, BookOpen, Calendar, Landmark,
   LayoutDashboard, List, Lock, Receipt, Settings, Users, Wallet
@@ -23,9 +26,19 @@ const NAV = [
 ];
 
 const FinanceLayout = () => {
-  const { logoutUser, notifications } = useContext(AppContext);
+  const { logoutUser, notifications, config } = useContext(AppContext);
   const navigate = useNavigate();
   const location = useLocation();
+  const [verHistorico, setVerHistorico] = useState(false);
+
+  const corte = useMemo(() => getCorteFinanzas(config), [config]);
+
+  const financeCorte = useMemo(() => ({
+    corte,
+    verHistorico,
+    setVerHistorico,
+    desdeCorte: verHistorico ? null : corte.fecha
+  }), [corte, verHistorico]);
 
   const footerTabs = useMemo(() => [
     { id: 'inicio', icon: Activity, label: 'Inicio', action: () => navigate('/dashboard') },
@@ -66,6 +79,49 @@ const FinanceLayout = () => {
   return (
     <AppShell header={header} footer={footer} bgColor="bg-slate-50" maxWidth="max-w-6xl">
       <div className="p-3 md:p-5">
+        <div className="mb-3 flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-2">
+            <Calendar size={15} className="shrink-0 text-slate-400" aria-hidden="true" />
+            {corte.activo ? (
+              <p className="min-w-0 text-xs font-bold text-slate-600">
+                Corte: <span className="text-slate-900">{formatearFechaCorte(corte.fecha)}</span>
+                <span className="text-slate-400"> · </span>
+                Saldo inicial <span className="tabular-nums text-slate-900">{formatearMonto(corte.saldoInicial, corte.moneda)}</span>
+              </p>
+            ) : (
+              <p className="text-xs font-bold text-slate-500">Sin corte activo</p>
+            )}
+          </div>
+          {corte.activo && (
+            <div
+              className="inline-flex w-full shrink-0 rounded-xl bg-slate-100 p-0.5 sm:w-auto"
+              role="group"
+              aria-label="Modo de visualización de Finanzas"
+            >
+              <button
+                type="button"
+                onClick={() => setVerHistorico(false)}
+                aria-pressed={!verHistorico}
+                className={`flex-1 rounded-lg px-3 py-1.5 text-[11px] font-bold transition-colors sm:flex-none ${
+                  !verHistorico ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                Operativo
+              </button>
+              <button
+                type="button"
+                onClick={() => setVerHistorico(true)}
+                aria-pressed={verHistorico}
+                className={`flex-1 rounded-lg px-3 py-1.5 text-[11px] font-bold transition-colors sm:flex-none ${
+                  verHistorico ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                Histórico completo
+              </button>
+            </div>
+          )}
+        </div>
+
         <div className="flex gap-2 overflow-x-auto pb-1 md:hidden">
           {NAV.map((item) => (
             <NavLink key={item.path} to={item.path} className={({ isActive }) => itemClass(isActive || location.pathname === item.path)}>
@@ -87,7 +143,7 @@ const FinanceLayout = () => {
             </div>
           </aside>
           <main className="min-w-0 flex-1">
-            <Outlet />
+            <Outlet context={{ financeCorte }} />
           </main>
         </div>
       </div>
