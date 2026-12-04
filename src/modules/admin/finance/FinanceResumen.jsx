@@ -28,7 +28,7 @@ const FinanceResumen = () => {
   const finanzas = getFinanzasConfig(config);
 
   const reservasBase = useMemo(
-    () => (verHistorico ? reservas : aplicarCorte(reservas, corte, { campo: 'fechaSesion' })),
+    () => (verHistorico ? reservas : aplicarCorte(reservas, corte, { campo: 'fechaCompra' })),
     [reservas, verHistorico, corte]
   );
   const movimientosBase = useMemo(

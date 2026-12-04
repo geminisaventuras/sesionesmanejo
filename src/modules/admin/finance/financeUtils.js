@@ -171,7 +171,7 @@ export const aplicarCorte = (items, corte, { campo = 'fecha' } = {}) => {
     const fecha = campo === 'fechaSesion'
       ? fechaMayor(fechaClave(item?.fecha), fechaClave(item?.fecha2))
       : campo === 'fechaCompra'
-        ? (fechaClave(item?.createdAt) || fechaClave(item?.fechaCompra))
+        ? (fechaClave(item?.fechaCompra) || fechaClave(item?.createdAt))
         : fechaClave(item?.fecha);
     if (!fecha) return false;
     return fecha >= corteFecha;

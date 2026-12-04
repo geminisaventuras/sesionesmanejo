@@ -88,7 +88,7 @@ const FinanceDisponibilidad = () => {
   );
 
   const reservasOperativas = useMemo(
-    () => (verHistorico ? reservas : aplicarCorte(reservas, corte, { campo: 'fechaSesion' })),
+    () => (verHistorico ? reservas : aplicarCorte(reservas, corte, { campo: 'fechaCompra' })),
     [reservas, verHistorico, corte]
   );
   const movimientosOperativos = useMemo(

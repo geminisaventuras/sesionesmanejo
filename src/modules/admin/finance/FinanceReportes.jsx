@@ -37,7 +37,7 @@ const FinanceReportes = () => {
   }, [desdeBase, verHistorico, corte]);
 
   const reservasBase = useMemo(
-    () => (verHistorico ? reservas : aplicarCorte(reservas, corte, { campo: 'fechaSesion' })),
+    () => (verHistorico ? reservas : aplicarCorte(reservas, corte, { campo: 'fechaCompra' })),
     [reservas, verHistorico, corte]
   );
   const movs = useMemo(() => filtrarMovimientos(movimientos, { desde }), [movimientos, desde]);

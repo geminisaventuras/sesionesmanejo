@@ -191,7 +191,7 @@ const FiscalYvan = () => {
   const uid = user?.uid || 'admin';
 
   const corte = useMemo(() => getCorteFinanzas(config), [config]);
-  const reservasBase = useMemo(() => aplicarCorte(reservas || [], corte, { campo: 'fechaSesion' }), [reservas, corte]);
+  const reservasBase = useMemo(() => aplicarCorte(reservas || [], corte, { campo: 'fechaCompra' }), [reservas, corte]);
   const movimientosBase = useMemo(() => aplicarCorte(movimientos || [], corte, { campo: 'fecha' }), [movimientos, corte]);
   const reservasComprasBase = useMemo(() => aplicarCorte(reservasCompras, corte, { campo: 'fechaCompra' }), [reservasCompras, corte]);
   const packsComprasBase = useMemo(() => aplicarCorte(packsCompras, corte, { campo: 'fechaCompra' }), [packsCompras, corte]);

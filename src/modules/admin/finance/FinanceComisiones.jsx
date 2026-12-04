@@ -38,7 +38,7 @@ const FinanceComisiones = () => {
   const [solicitudRechazo, setSolicitudRechazo] = useState(null);
 
   const reservasComisiones = useMemo(
-    () => (verHistorico ? reservas : aplicarCorte(reservas, corte, { campo: 'fechaSesion' })),
+    () => (verHistorico ? reservas : aplicarCorte(reservas, corte, { campo: 'fechaCompra' })),
     [reservas, verHistorico, corte]
   );
 
