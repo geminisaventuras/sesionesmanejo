@@ -65,6 +65,19 @@ export const esCancelada = (reserva) => reserva?.estadoCurso === 'Cancelado';
 export const esPendienteAccionable = (reserva) =>
   reserva?.estadoPago === 'Pendiente' && !esRechazoLegacy(reserva) && !esCancelada(reserva);
 
+/**
+ * Sesión hija de un pack: su pago no se aprueba por separado. La maestra
+ * (`reservasPack`) es la que activa el pack, registra el ingreso completo y
+ * crea los accesos teóricos. ERR-129.
+ */
+export const esHijaDePack = (reserva) =>
+  reserva?.tipoReserva === 'pack_sub' || Boolean(reserva?.packReservaId);
+
+/** Pago de una sesión de pack que debe resolverse desde la maestra. */
+export const esPagoDePackPendiente = (reserva) =>
+  esHijaDePack(reserva)
+  && (reserva?.estadoPago === 'Pendiente' || reserva?.estadoPago === 'Rechazado');
+
 const estaActiva = (reserva) =>
   (reserva?.estadoPago === 'Aprobado' || reserva?.estadoPago === 'Pendiente')
   && !esRechazoLegacy(reserva)
@@ -87,10 +100,35 @@ export function construirAlertas({ reservas = [], motos = [], ahora = Date.now()
     unicas.push(reserva);
   });
 
+  // ERR-129: un pack pendiente se alerta una sola vez por maestra y se enlaza
+  // al pack, no a la sesión hija. Aprobar la hija dejaría la maestra Pendiente.
+  const packsVistos = new Set();
+
   unicas.forEach((reserva) => {
     if (!esPendienteAccionable(reserva)) return;
     const creadaMs = msDeFecha(reserva.createdAt);
     const pendienteVieja = creadaMs !== null && ahora - creadaMs > UMBRAL_PENDIENTE_MS;
+
+    if (esHijaDePack(reserva)) {
+      const packId = reserva.packReservaId ? String(reserva.packReservaId) : null;
+      const clavePack = packId || `reserva-${reserva.id}`;
+      if (packsVistos.has(clavePack)) return;
+      packsVistos.add(clavePack);
+      const packNombre = reserva.packNombre || 'Pack';
+      lista.push({
+        id: `pack-pendiente-${clavePack}`,
+        tipo: 'pack',
+        severidad: pendienteVieja ? 'alta' : 'media',
+        titulo: 'Pack pendiente de aprobación',
+        mensaje: pendienteVieja
+          ? `${nombreDeReserva(reserva)} espera aprobación del ${packNombre} hace más de 24 h.`
+          : `${nombreDeReserva(reserva)} espera aprobación del ${packNombre}.`,
+        contexto: contextoReserva(reserva),
+        fechaMs: creadaMs,
+        ruta: packId ? `/admin/pack/${packId}` : `/admin/reserva/${reserva.id}`,
+      });
+      return;
+    }
 
     lista.push({
       id: `reserva-pendiente-${reserva.id}`,

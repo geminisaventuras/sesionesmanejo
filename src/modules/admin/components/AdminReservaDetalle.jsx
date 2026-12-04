@@ -9,7 +9,7 @@ import DashboardHeader from '../../shared/components/DashboardHeader';
 import DashboardFooter from '../../shared/components/DashboardFooter';
 import {
   ChevronLeft, ChevronRight, CheckCircle, AlertCircle, X, User, Users, Phone, Mail, MapPin,
-  Calendar, Clock, Bike, BookOpen, CreditCard, Activity, Wallet, Settings, MessageCircle
+  Calendar, Clock, Bike, BookOpen, CreditCard, Activity, Wallet, Settings, MessageCircle, Package
 } from 'lucide-react';
 import { writeBatch, doc, serverTimestamp, collection, query, where, getDocs, getDoc, arrayUnion, increment, Timestamp, updateDoc } from 'firebase/firestore';
 import { getHoraIdOcupacion, getMotoIdOcupacion, derivarProveedorReposicion } from '../../shared/utils/reservaHelpers';
@@ -25,6 +25,7 @@ import {
 } from '../../shared/utils/finanzasHelpers';
 import { construirEventoReprogramacion, COLECCION_AUDITORIA_REPROGRAMACIONES, registrarEvento } from '../services/ReprogramacionAuditService';
 import { detectarConflictosReprogramacion, mensajeConflictoReprogramacion } from '../utils/reprogramacionConflictos';
+import { esHijaDePack as esSesionDePack, esPagoDePackPendiente } from '../utils/alertasAdmin';
 import {
   combinarOcupacionFresca,
   conflictoLockReprogramacion,
@@ -132,6 +133,16 @@ const AdminReservaDetalle = () => {
   const [reservaLocal, setReservaLocal] = useState(null);
   
   const res = (reservas || []).find(r => String(r.id) === String(reservaId)) || reservaLocal;
+
+  // ERR-129: una sesión hija de pack no se aprueba ni rechaza por separado.
+  // La maestra `reservasPack` activa el pack, registra el ingreso completo y
+  // crea los accesos teóricos; el detalle solo enlaza al pack.
+  const esHijaDePack = esSesionDePack(res);
+  const packReservaId = res?.packReservaId || null;
+  const pagoDePack = esPagoDePackPendiente(res);
+  const irAlPack = () => {
+    if (packReservaId) navigate(`/admin/pack/${packReservaId}`);
+  };
 
   useEffect(() => {
     if (!res && reservaId) {
@@ -275,6 +286,10 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
   
   const aprobarPago = async () => {
     if (!isAdmin) return;
+    if (esHijaDePack) {
+      showToast('Esta sesión pertenece a un pack. El pago se aprueba desde el pack.', 'error');
+      return;
+    }
     const batch = writeBatch(db);
     
     const reservaRef = doc(db, 'artifacts/motoescuela-pro-v1/public/data/reservas', res.id);
@@ -346,6 +361,10 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
 
   const rechazarPago = async (tipo = 'rechazar', motivo = '') => {
     if (!isAdmin) return;
+    if (pagoDePack) {
+      showToast('Esta sesión pertenece a un pack. Rechaza o cancela el pago desde el pack.', 'error');
+      return;
+    }
     const batch = writeBatch(db);
     const reservaRef = doc(db, 'artifacts/motoescuela-pro-v1/public/data/reservas', res.id);
     const espejoRef = doc(db, 'ocupacionConfirmada', res.id);
@@ -1527,6 +1546,7 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
       descripcion: 'Registra el ingreso y activa el curso',
       icon: CheckCircle,
       tono: 'success',
+      deshabilitado: esHijaDePack,
       onSelect: aprobarPago
     },
     {
@@ -1537,7 +1557,7 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
         : `Permite corregir la referencia (${intentosCorreccion}/3 rechazos)`,
       icon: AlertCircle,
       tono: 'danger',
-      deshabilitado: intentosAgotados,
+      deshabilitado: intentosAgotados || esHijaDePack,
       onSelect: () => setModalMotivo('rechazar')
     },
     {
@@ -1546,6 +1566,7 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
       descripcion: 'Cancela la reserva y libera el horario',
       icon: X,
       tono: 'neutral',
+      deshabilitado: esHijaDePack,
       onSelect: () => rechazarPago('cancelar')
     }
   ];
@@ -1762,6 +1783,14 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
           {res.estadoPago === 'Cancelado' && (
             <div className="bg-gray-50 p-3 rounded-xl border border-gray-200 text-center text-xs font-bold text-gray-700">🚫 Esta reserva fue cancelada.</div>
           )}
+          {esHijaDePack && (
+            <div className="flex items-start gap-2 rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-[11px] font-bold text-indigo-800">
+              <Package size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>
+                Sesión del pack {res.packNombre || 'sin nombre'}. El pago se gestiona desde el pack; aquí puedes reasignar tutor, moto u horario.
+              </span>
+            </div>
+          )}
 
           {/* Progreso académico: barra + contador. La gestión de módulos vive en la vista de progreso. */}
           <button
@@ -1802,7 +1831,27 @@ const horario = (horarios || []).find(h => String(h.id) === String(bloqueEfectiv
                     </div>
                   )}
 
-                  {(res.estadoPago === 'Pendiente' || res.estadoPago === 'Rechazado') && (
+                  {pagoDePack && (
+                    <div className="mb-2 rounded-lg border border-indigo-200 bg-indigo-50 p-3">
+                      <p className="flex items-center gap-1.5 text-[11px] font-black text-indigo-900">
+                        <Package size={14} aria-hidden="true" /> Pago del pack
+                      </p>
+                      <p className="mt-1 text-[10.5px] font-semibold leading-snug text-indigo-800">
+                        Esta sesión pertenece a un pack. El pago se aprueba o rechaza desde el pack para activar todas las sesiones y registrar el ingreso completo.
+                      </p>
+                      {packReservaId && (
+                        <button
+                          type="button"
+                          onClick={irAlPack}
+                          className="mt-2 inline-flex min-h-9 items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700"
+                        >
+                          Ir al pack <ChevronRight size={13} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {!pagoDePack && (res.estadoPago === 'Pendiente' || res.estadoPago === 'Rechazado') && (
                     <div className="space-y-2 mb-2">
                       {/* FIX-ADMIN-INTENTOS: aviso cuando el usuario agotó los 3 intentos */}
                       {intentosAgotados ? (

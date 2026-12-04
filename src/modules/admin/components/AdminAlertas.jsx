@@ -7,7 +7,7 @@ import DashboardHeader from '../../shared/components/DashboardHeader';
 import DashboardFooter from '../../shared/components/DashboardFooter';
 import {
   Activity, AlertTriangle, Bell, Bike, BookOpen, Calendar, CheckCircle2,
-  ChevronRight, Clock, CreditCard, Play, Pause, Award, Settings, Wallet,
+  ChevronRight, Clock, CreditCard, Play, Pause, Award, Package, Settings, Wallet,
 } from 'lucide-react';
 import { useAdminReservas } from '../hooks/useAdminReservas';
 import { construirAlertas, msDeFecha } from '../utils/alertasAdmin';
@@ -16,6 +16,7 @@ const ICONO_TIPO = {
   reserva: Clock,
   curso: BookOpen,
   moto: Bike,
+  pack: Package,
 };
 
 const SEVERIDAD_UI = {
@@ -162,7 +163,7 @@ const AdminAlertas = () => {
               <div className="rounded-2xl border border-gray-100 bg-white px-4 py-6 text-center">
                 <CheckCircle2 size={28} className="mx-auto text-emerald-500" aria-hidden="true" />
                 <p className="mt-2 text-sm font-bold text-gray-900">Sin alertas activas</p>
-                <p className="mt-1 text-[11px] text-gray-500">Reservas, cursos y motos están al día.</p>
+                <p className="mt-1 text-[11px] text-gray-500">Reservas, packs, cursos y motos están al día.</p>
               </div>
             ) : (
               <ul className="min-w-0 space-y-2">
