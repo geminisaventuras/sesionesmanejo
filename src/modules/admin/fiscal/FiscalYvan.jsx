@@ -27,6 +27,7 @@ import { useIngresosPorCompra } from '../hooks/useIngresosPorCompra';
 import {
   aplicarCorte,
   calcularConciliacionIngresos,
+  calcularDeudas,
   calcularDisponibilidad,
   calcularResumen,
   getCorteFinanzas,
@@ -35,9 +36,11 @@ import {
   construirAlertasYvan,
   construirContextoYvan,
   construirGraficosYvan,
+  construirHistoricoFinanciero,
   formatearMonto,
   normalizarHistorialYvan,
   resumenObligaciones,
+  resumirDeudasPorMes,
 } from './yvanHelpers';
 import { preguntarYvan } from '../../public/utils/asistente';
 
@@ -210,6 +213,17 @@ const FiscalYvan = () => {
     [reservasComprasBase, packsComprasBase, movimientosBase]
   );
   const fiscales = useMemo(() => resumenObligaciones(obligaciones), [obligaciones]);
+  const deudas = useMemo(
+    () => resumirDeudasPorMes(
+      calcularDeudas({ reservas, instructores, proveedores, config }),
+      reservas
+    ),
+    [reservas, instructores, proveedores, config]
+  );
+  const historico = useMemo(
+    () => construirHistoricoFinanciero({ reservas, movimientos, config, meses: 6 }),
+    [reservas, movimientos, config]
+  );
 
   const comisiones = useMemo(() => {
     const lista = disponibilidad.comisiones || [];
@@ -259,11 +273,13 @@ const FiscalYvan = () => {
       alertas,
       configFinanciera: config,
       comisiones,
+      deudas,
+      historico,
       cursos: cursosActivos,
       tasasConfig: config,
       metodosPago,
     }),
-    [perfil, tasas, obligaciones, resumen, disponibilidad, conciliacion, alertas, config, comisiones, cursosActivos, metodosPago]
+    [perfil, tasas, obligaciones, resumen, disponibilidad, conciliacion, alertas, config, comisiones, deudas, historico, cursosActivos, metodosPago]
   );
 
   const recomendaciones = useMemo(() => {

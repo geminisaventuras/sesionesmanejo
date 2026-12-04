@@ -23,6 +23,12 @@ export const claveDia = (valor) => {
   return fecha.toISOString().slice(0, 10);
 };
 
+export const claveMes = (valor) => {
+  const fecha = aFecha(valor);
+  if (!fecha) return '';
+  return fecha.toISOString().slice(0, 7);
+};
+
 export const diasHasta = (valor, hoy = new Date()) => {
   const fecha = aFecha(valor);
   const base = aFecha(hoy);
@@ -184,6 +190,8 @@ export function construirContextoYvan({
   cursos = [],
   tasasConfig = null,
   metodosPago = [],
+  deudas = null,
+  historico = null,
   hoy = new Date(),
 } = {}) {
   const fiscales = resumenObligaciones(obligaciones, { hoy });
@@ -236,6 +244,45 @@ export function construirContextoYvan({
     }
   }
 
+  if (deudas) {
+    const listaInst = [...(deudas.deudasInst || [])]
+      .sort((a, b) => Number(b.deuda) - Number(a.deuda));
+    const listaProv = [...(deudas.deudasProv || [])]
+      .sort((a, b) => Number(b.deuda) - Number(a.deuda));
+    const formatear = (lista) => lista
+      .slice(0, 10)
+      .map((item) => {
+        const totalReservas = (item.reservaIds || []).length;
+        const meses = (item.porMes || []).map((m) => `${m.mes}:${m.reservas}`).join(', ');
+        const desde = item.desde ? `; desde ${item.desde}` : '';
+        const detalleMeses = meses ? `; ${meses}` : '';
+        return `${item.nombre || item.id || 'sin nombre'} ${formatearMonto(item.deuda, moneda)} (${totalReservas} reserva${totalReservas === 1 ? '' : 's'}${desde}${detalleMeses})`;
+      })
+      .join('; ');
+    const totalCalc = Number(deudas.total);
+    const total = Number.isFinite(totalCalc) && totalCalc > 0
+      ? totalCalc
+      : [...listaInst, ...listaProv].reduce((acc, item) => acc + Number(item.deuda || 0), 0);
+    lineas.push(`Deuda con tutores (reservas pendientes): ${formatear(listaInst) || 'sin deuda'}`);
+    lineas.push(`Deuda con proveedores (asignaciones pendientes): ${formatear(listaProv) || 'sin deuda'}`);
+    lineas.push(`Total deuda con staff: ${formatearMonto(total, moneda)}`);
+    if (listaInst.length > 10 || listaProv.length > 10) {
+      lineas.push('Hay mas deudores ademas de los 10 primeros; pide el detalle completo si se necesita.');
+    }
+  }
+
+  if (historico?.meses?.length) {
+    const resumen = historico.meses
+      .slice(0, 6)
+      .map((m) => `${m.mes} ing ${formatearMonto(m.ingresos, moneda)} egr ${formatearMonto(m.egresos, moneda)} util ${formatearMonto(m.utilidad, moneda)}`)
+      .join(' | ');
+    lineas.push(`Historico financiero (${historico.meses.length} meses): ${resumen}`);
+    const t = historico.totales || {};
+    lineas.push(
+      `Totales historicos: ingresos ${formatearMonto(t.ingresos, moneda)} | egresos ${formatearMonto(t.egresos, moneda)} | utilidad ${formatearMonto(t.utilidad, moneda)} | comisiones pagadas tutores ${formatearMonto(t.comisionesTutores, moneda)} | proveedores ${formatearMonto(t.comisionesProveedores, moneda)} | reservas aprobadas ${t.reservasAprobadas || 0} por ${formatearMonto(t.montoAprobado, moneda)}`
+    );
+  }
+
   const catalogo = (Array.isArray(cursos) ? cursos : [])
     .filter((curso) => curso && curso.activo !== false)
     .slice(0, 10)
@@ -263,4 +310,114 @@ export function normalizarHistorialYvan(historial = [], maximo = 8) {
       texto: String(turno?.texto || '').slice(0, 800),
     }))
     .filter((turno) => turno.texto.trim().length > 0);
+}
+
+const redondear2 = (valor) => Math.round((Number(valor) || 0) * 100) / 100;
+
+/**
+ * Historial financiero por mes (caja y devengado). No lee Firestore.
+ * `movimientos` aporta ingresos/egresos/comisiones pagadas; `reservas`
+ * aporta aprobadas y monto devengado. Se limita a los ultimos `meses`.
+ */
+export function construirHistoricoFinanciero({
+  reservas = [],
+  movimientos = [],
+  config = {},
+  meses = 6,
+  hoy = new Date(),
+} = {}) {
+  const base = aFecha(hoy) || new Date();
+  const desde = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() - (Math.max(1, meses) - 1), 1));
+  const mapa = new Map();
+  const bucket = (mes) => {
+    if (!mapa.has(mes)) {
+      mapa.set(mes, {
+        mes,
+        ingresos: 0,
+        egresos: 0,
+        utilidad: 0,
+        comisionesTutores: 0,
+        comisionesProveedores: 0,
+        reservasAprobadas: 0,
+        montoAprobado: 0,
+      });
+    }
+    return mapa.get(mes);
+  };
+
+  (Array.isArray(movimientos) ? movimientos : []).forEach((mov) => {
+    const fecha = aFecha(mov?.fecha);
+    if (!fecha || fecha < desde) return;
+    const b = bucket(claveMes(fecha));
+    const monto = Number(mov?.monto) || 0;
+    if (mov?.tipo === 'ingreso') b.ingresos += monto;
+    if (mov?.tipo === 'egreso') b.egresos += monto;
+    if (mov?.categoria === 'comision_instructor') b.comisionesTutores += monto;
+    if (mov?.categoria === 'comision_proveedor') b.comisionesProveedores += monto;
+  });
+
+  (Array.isArray(reservas) ? reservas : []).forEach((reserva) => {
+    if (reserva?.estadoPago !== 'Aprobado') return;
+    const fecha = aFecha(reserva?.fechaCompra ?? reserva?.fecha ?? reserva?.fechaSesion);
+    if (!fecha || fecha < desde) return;
+    const b = bucket(claveMes(fecha));
+    b.reservasAprobadas += 1;
+    b.montoAprobado += Number(reserva?.pagoTotalMoneda ?? reserva?.precio) || 0;
+  });
+
+  const lista = [...mapa.values()]
+    .map((b) => ({ ...b, utilidad: b.ingresos - b.egresos }))
+    .sort((a, b) => b.mes.localeCompare(a.mes));
+
+  const totales = lista.reduce(
+    (acc, b) => ({
+      ingresos: acc.ingresos + b.ingresos,
+      egresos: acc.egresos + b.egresos,
+      utilidad: acc.utilidad + b.utilidad,
+      comisionesTutores: acc.comisionesTutores + b.comisionesTutores,
+      comisionesProveedores: acc.comisionesProveedores + b.comisionesProveedores,
+      reservasAprobadas: acc.reservasAprobadas + b.reservasAprobadas,
+      montoAprobado: acc.montoAprobado + b.montoAprobado,
+    }),
+    { ingresos: 0, egresos: 0, utilidad: 0, comisionesTutores: 0, comisionesProveedores: 0, reservasAprobadas: 0, montoAprobado: 0 }
+  );
+
+  Object.keys(totales).forEach((clave) => {
+    totales[clave] = redondear2(totales[clave]);
+  });
+
+  return { meses: lista, totales, desde: claveMes(desde) };
+}
+
+/**
+ * Agrega a cada deudor un desglose de sus reservas pendientes por mes y la
+ * fecha de la mas antigua. No recalcula el monto de la deuda.
+ */
+export function resumirDeudasPorMes(deudas = {}, reservas = [], { maxMeses = 3 } = {}) {
+  const porId = new Map((Array.isArray(reservas) ? reservas : []).map((r) => [String(r?.id), r]));
+  const detalle = (lista = []) => lista.map((deudor) => {
+    const items = (deudor?.reservaIds || [])
+      .map((id) => porId.get(String(id)))
+      .filter(Boolean);
+    const conteo = {};
+    items.forEach((reserva) => {
+      const mes = claveMes(reserva?.fechaCompra ?? reserva?.fecha ?? reserva?.fechaSesion);
+      if (mes) conteo[mes] = (conteo[mes] || 0) + 1;
+    });
+    const porMes = Object.entries(conteo)
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .slice(0, maxMeses)
+      .map(([mes, total]) => ({ mes, reservas: total }));
+    const fechas = items
+      .map((reserva) => claveDia(reserva?.fechaCompra ?? reserva?.fecha ?? reserva?.fechaSesion))
+      .filter(Boolean)
+      .sort();
+    return { ...deudor, porMes, desde: fechas[0] || '' };
+  });
+
+  return {
+    deudasInst: detalle(deudas?.deudasInst),
+    deudasProv: detalle(deudas?.deudasProv),
+    total: deudas?.total,
+  };
 }
