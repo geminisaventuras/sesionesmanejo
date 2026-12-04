@@ -12,7 +12,7 @@ import {
 import { loginEmailSchema, loginEstudianteSchema } from '../../shared/schemas/validations';
 import { rutaInicioStaff } from '../../shared/utils/rolesUsuario';
 
-const STAFF_ROLES = ['admin', 'instructor', 'proveedor', 'movilidad'];
+const STAFF_ROLES = ['admin', 'instructor', 'proveedor', 'movilidad', 'fiscal'];
 
 const GoogleIcon = () => (
   <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">

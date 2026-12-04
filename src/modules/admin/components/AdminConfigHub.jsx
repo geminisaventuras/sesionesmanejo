@@ -7,7 +7,8 @@ import DashboardHeader from '../../shared/components/DashboardHeader';
 import DashboardFooter from '../../shared/components/DashboardFooter';
 import {
   BookOpen, MapPin, Clock, Bike, Users, Briefcase, Settings, ChevronRight,
-  Activity, Wallet, Calendar, CreditCard, Package, Library, Contact, Globe, Megaphone } from 'lucide-react';
+  Activity, Wallet, Calendar, CreditCard, Package, Library, Contact, Globe, Megaphone,
+  Landmark } from 'lucide-react';
 import AdminCRUDPage from './AdminCRUDPage';
 
 const AdminConfigHub = memo(() => {
@@ -98,6 +99,11 @@ const AdminConfigHub = memo(() => {
             <button type="button" onClick={() => navigate('/admin/config/ajustes')} className="w-full bg-gray-900 text-white p-4 rounded-2xl shadow-lg flex items-center justify-between hover:bg-black transition-colors">
               <div className="flex items-center gap-3"><Settings size={24} className="text-gray-300" /><span className="font-bold text-lg">Ajustes Generales</span></div>
               <ChevronRight size={20} className="text-gray-400" />
+            </button>
+            {/* T-205 / F-18: acceso a la Oficina Virtual YVAN (capa fiscal privada) */}
+            <button type="button" onClick={() => navigate('/admin/fiscal')} className="w-full bg-cyan-800 text-white p-4 rounded-2xl shadow-lg flex items-center justify-between hover:bg-cyan-900 transition-colors">
+              <div className="flex items-center gap-3"><Landmark size={24} className="text-cyan-200" /><span className="font-bold text-lg">Oficina Virtual YVAN</span></div>
+              <ChevronRight size={20} className="text-cyan-300" />
             </button>
           </div>
         ) : (

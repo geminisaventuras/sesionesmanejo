@@ -45,3 +45,54 @@ export async function preguntarAsistente({
     clearTimeout(timer);
   }
 }
+
+/**
+ * T-207 / F-18.9: consulta fiscal de Yvan desde la Oficina Virtual.
+ * Envia un contexto compacto ya calculado por el cliente (sin PII de
+ * estudiantes) y el Worker aplica el system prompt fiscal. Nunca envia la
+ * clave del modelo ni escribe en Firestore.
+ */
+export async function preguntarYvan({
+  mensaje,
+  historial = [],
+  contexto = '',
+  fetchImpl = fetch,
+  endpoint = ENDPOINT,
+  timeoutMs = 30000,
+} = {}) {
+  const turnos = Array.isArray(historial)
+    ? historial.slice(-8).map((turno) => ({
+        rol: turno?.rol === 'usuario' ? 'usuario' : 'asistente',
+        texto: String(turno?.texto || '').slice(0, 800),
+      }))
+    : [];
+  const control = new AbortController();
+  const timer = setTimeout(() => control.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(`${endpoint}/asistente`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        modo: 'yvan',
+        mensaje: String(mensaje || '').slice(0, 600),
+        pagina: '/admin/fiscal/yvan',
+        historial: turnos,
+        contexto: String(contexto || '').slice(0, 6000),
+      }),
+      signal: control.signal,
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      return {
+        ok: false,
+        respuesta: data?.respuesta || '',
+        motivo: data?.motivo || `http_${res.status}`,
+      };
+    }
+    return { ok: true, ...data };
+  } catch {
+    return { ok: false, respuesta: '', motivo: 'sin_conexion' };
+  } finally {
+    clearTimeout(timer);
+  }
+}

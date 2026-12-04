@@ -9,6 +9,7 @@ import { PANEL_META, panelesDisponibles } from '../utils/rolesUsuario';
 
 const ROLE_LABELS = {
   admin: 'Administrador',
+  fiscal: 'Asesor fiscal',
   instructor: 'Instructor',
   proveedor: 'Proveedor',
   estudiante: 'Estudiante',

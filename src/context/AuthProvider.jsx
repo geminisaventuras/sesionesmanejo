@@ -49,6 +49,14 @@ export function useAuthProvider(showToast) {
         return;
       }
 
+      // T-206 / F-18: el rol fiscal es un acceso dedicado a la Oficina Virtual
+      // YVAN. Precedencia: admin > fiscal > staff > estudiante. No asigna el
+      // claim; solo lo interpreta. Sin claim, el flujo sigue igual.
+      if (tokenResult?.claims?.fiscal === true) {
+        setUser({ role: 'fiscal', data: { nombre: 'Asesor fiscal' }, uid: currentUser.uid });
+        return;
+      }
+
       // FT-073: identidad multirol solo para staff. Los tres documentos se leen
       // por UID en paralelo (sin list/query ni PII) y el helper resuelve
       // roles[], perfiles y panelActivo sin tocar admin ni estudiante.

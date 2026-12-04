@@ -44,6 +44,12 @@ export function tieneRol(user, rol) {
   return user.role === rol;
 }
 
+// T-206 / F-18: acceso dedicado a la Oficina Virtual YVAN (claim `fiscal`).
+// No sustituye a admin ni a staff; solo identifica el rol fiscal puro.
+export function esFiscalOnly(user) {
+  return tieneRol(user, 'fiscal');
+}
+
 export function panelesDisponibles(user) {
   if (!user) return [];
   if (Array.isArray(user.roles)) {
@@ -69,6 +75,7 @@ export function etiquetaPanel(panel) {
 export function rutaInicioStaff(user) {
   if (!user) return '/login';
   if (user.role === 'admin') return '/dashboard';
+  if (user.role === 'fiscal') return '/admin/fiscal';
   if (!Array.isArray(user.roles)) {
     return user.role === 'estudiante' ? '/portal-reservas' : '/';
   }
@@ -83,6 +90,7 @@ export function rutaInicioStaff(user) {
 export function destinoSinPermiso(user) {
   if (!user) return '/login';
   if (user.role === 'admin') return '/';
+  if (user.role === 'fiscal') return '/admin/fiscal';
   if (!Array.isArray(user.roles)) return '/';
   const paneles = panelesDisponibles(user);
   return paneles.length > 1 ? '/hub' : '/';

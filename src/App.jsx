@@ -58,6 +58,16 @@ const FinanceMovimientos = React.lazy(() => import('./modules/admin/finance/Fina
 const FinanceReportes = React.lazy(() => import('./modules/admin/finance/FinanceReportes'));
 const FinanceConfiguracion = React.lazy(() => import('./modules/admin/finance/FinanceConfiguracion'));
 const StaffFinanzasView = React.lazy(() => import('./modules/admin/components/StaffFinanzasView'));
+// T-205 / F-18: Oficina Virtual YVAN (capa fiscal privada, admin o claim fiscal).
+const FiscalLayout = React.lazy(() => import('./modules/admin/fiscal/FiscalLayout'));
+const FiscalResumen = React.lazy(() => import('./modules/admin/fiscal/FiscalResumen'));
+const FiscalPerfil = React.lazy(() => import('./modules/admin/fiscal/FiscalPerfil'));
+const FiscalTasas = React.lazy(() => import('./modules/admin/fiscal/FiscalTasas'));
+const FiscalCalendario = React.lazy(() => import('./modules/admin/fiscal/FiscalCalendario'));
+const FiscalFacturacion = React.lazy(() => import('./modules/admin/fiscal/FiscalFacturacion'));
+const FiscalParafiscales = React.lazy(() => import('./modules/admin/fiscal/FiscalParafiscales'));
+const FiscalAuditoria = React.lazy(() => import('./modules/admin/fiscal/FiscalAuditoria'));
+const FiscalYvan = React.lazy(() => import('./modules/admin/fiscal/FiscalYvan'));
 const AdminConfigHub = React.lazy(() => import('./modules/admin/components/AdminConfigHub'));
 const AdminGeografia = React.lazy(() => import('./modules/admin/components/AdminGeografia'));
 const AdminAjustes = React.lazy(() => import('./modules/admin/components/AdminAjustes'));
@@ -356,6 +366,18 @@ function App() {
               <StaffFinanzasView />
             </ProtectedRoute>
           } />
+
+          {/* T-205 / F-18: Oficina Virtual YVAN. El layout valida admin o claim fiscal. */}
+          <Route path="/admin/fiscal" element={<FiscalLayout />}>
+            <Route index element={<FiscalResumen />} />
+            <Route path="perfil" element={<FiscalPerfil />} />
+            <Route path="tasas" element={<FiscalTasas />} />
+            <Route path="calendario" element={<FiscalCalendario />} />
+            <Route path="facturacion" element={<FiscalFacturacion />} />
+            <Route path="parafiscales" element={<FiscalParafiscales />} />
+            <Route path="auditoria" element={<FiscalAuditoria />} />
+            <Route path="yvan" element={<FiscalYvan />} />
+          </Route>
 
           {/* Configuración (admin) */}
           <Route path="/admin/config" element={

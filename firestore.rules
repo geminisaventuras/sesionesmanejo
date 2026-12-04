@@ -9,6 +9,15 @@ service cloud.firestore {
       // get() evita error de evaluación cuando el token no trae el claim.
       return isAuth() && request.auth.token.get('admin', false) == true;
     }
+    // T-205 / F-18.1 / ADR-033: rol fiscal separado del admin. El claim lo
+    // asigna exclusivamente Auth Admin (sin comparar email). Admin conserva
+    // acceso total; el rol fiscal solo opera la capa fiscal privada.
+    function isFiscal() {
+      return isAuth() && request.auth.token.get('fiscal', false) == true;
+    }
+    function canFiscal() {
+      return isAdmin() || isFiscal();
+    }
     function canUpdateReserva() {
       return isAuth() && (
         resource.data.userId == request.auth.uid ||
@@ -701,10 +710,23 @@ service cloud.firestore {
 
     match /artifacts/{appId}/public/data {
 
-      // ADR-009 fase 2: `main` operativa para autenticados; `privada` solo admin.
+      // ADR-009 fase 2 + ADR-033/T-205: `main` operativa para autenticados;
+      // `privada` solo admin o rol fiscal. El rol fiscal únicamente puede
+      // escribir la rama `fiscal` (perfil, RNE/RIF, tasas, obligaciones y
+      // alertas); nunca `finanzas` ni otros datos internos de `privada`.
       match /configuraciones/{docId} {
-        allow read: if isAdmin() || (isAuth() && docId == 'main');
-        allow write: if isAdmin();
+        allow read: if isAdmin() ||
+          (isAuth() && docId == 'main') ||
+          (isFiscal() && docId == 'privada');
+        allow create: if isAdmin() || (
+          isFiscal() && docId == 'privada' &&
+          request.resource.data.keys().hasOnly(['fiscal', 'actualizadoEn'])
+        );
+        allow update: if isAdmin() || (
+          isFiscal() && docId == 'privada' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fiscal', 'actualizadoEn'])
+        );
+        allow delete: if isAdmin();
       }
       match /sedes/{docId} { allow read: if isAuth(); allow write: if isAdmin(); }
       // T-048 / FT-031: catálogos geográficos normalizados. Lectura pública
@@ -1656,6 +1678,188 @@ service cloud.firestore {
         request.resource.data.inmutable == true &&
         request.resource.data.createdAt is timestamp;
       allow update, delete: if false;
+    }
+
+    // T-205 / F-18.1 / ADR-033: capa fiscal privada de YVAN. Solo admin o rol
+    // fiscal (`fiscal: true`). Nada de esto se proyecta a espejos públicos y
+    // no se escribe en `configuraciones/main` (ERR-017). Las tasas exigen
+    // fuente y fecha de vigencia; el valor es inmutable y un cambio de tasa
+    // abre un documento nuevo (historial versionado). La auditoría es
+    // append-only: update/delete denegados incluso para admin.
+
+    match /fiscalTasas/{tasaId} {
+      allow read: if canFiscal();
+      allow create: if canFiscal() &&
+        request.resource.data.keys().hasOnly([
+          'tipo', 'valor', 'moneda', 'fuente', 'fechaVigencia', 'fechaFin',
+          'vigente', 'notas', 'creadoPor', 'createdAt', 'actualizadoEn', 'actualizadoPor'
+        ]) &&
+        request.resource.data.tipo is string &&
+        request.resource.data.tipo.size() > 0 &&
+        request.resource.data.tipo.size() <= 60 &&
+        request.resource.data.valor is number &&
+        request.resource.data.valor >= 0 &&
+        (
+          request.resource.data.get('moneda', null) == null ||
+          (request.resource.data.get('moneda', null) is string &&
+            request.resource.data.get('moneda', null).size() <= 10)
+        ) &&
+        request.resource.data.fuente is string &&
+        request.resource.data.fuente.size() > 0 &&
+        request.resource.data.fuente.size() <= 300 &&
+        request.resource.data.fechaVigencia is timestamp &&
+        (
+          request.resource.data.get('fechaFin', null) == null ||
+          request.resource.data.get('fechaFin', null) is timestamp
+        ) &&
+        request.resource.data.vigente is bool &&
+        (
+          request.resource.data.get('notas', null) == null ||
+          (request.resource.data.get('notas', null) is string &&
+            request.resource.data.get('notas', null).size() <= 500)
+        ) &&
+        request.resource.data.creadoPor == request.auth.uid &&
+        request.resource.data.createdAt == request.time;
+      // Cierre de vigencia o notas: el valor, la fuente y la fecha de
+      // vigencia no se reescriben (si cambia la tasa, documento nuevo).
+      allow update: if canFiscal() &&
+        request.resource.data.tipo == resource.data.tipo &&
+        request.resource.data.valor == resource.data.valor &&
+        request.resource.data.get('moneda', null) == resource.data.get('moneda', null) &&
+        request.resource.data.fuente == resource.data.fuente &&
+        request.resource.data.fechaVigencia == resource.data.fechaVigencia &&
+        request.resource.data.creadoPor == resource.data.creadoPor &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'vigente', 'fechaFin', 'notas', 'actualizadoEn', 'actualizadoPor'
+        ]) &&
+        request.resource.data.vigente is bool &&
+        (
+          request.resource.data.get('fechaFin', null) == null ||
+          request.resource.data.get('fechaFin', null) is timestamp
+        ) &&
+        (
+          request.resource.data.get('notas', null) == null ||
+          (request.resource.data.get('notas', null) is string &&
+            request.resource.data.get('notas', null).size() <= 500)
+        ) &&
+        request.resource.data.actualizadoPor == request.auth.uid &&
+        request.resource.data.actualizadoEn == request.time;
+      allow delete: if false;
+    }
+
+    match /fiscalObligaciones/{obligacionId} {
+      allow read: if canFiscal();
+      allow create: if canFiscal() &&
+        request.resource.data.keys().hasOnly([
+          'tipo', 'periodo', 'vencimiento', 'estado', 'comprobante', 'notas',
+          'referenciaLedger', 'creadoPor', 'createdAt', 'actualizadoEn', 'actualizadoPor'
+        ]) &&
+        request.resource.data.tipo is string &&
+        request.resource.data.tipo.size() > 0 &&
+        request.resource.data.tipo.size() <= 80 &&
+        request.resource.data.periodo is string &&
+        request.resource.data.periodo.size() > 0 &&
+        request.resource.data.periodo.size() <= 40 &&
+        request.resource.data.vencimiento is timestamp &&
+        request.resource.data.estado == 'pendiente' &&
+        (
+          request.resource.data.get('comprobante', null) == null ||
+          (request.resource.data.get('comprobante', null) is string &&
+            request.resource.data.get('comprobante', null).size() <= 300)
+        ) &&
+        (
+          request.resource.data.get('notas', null) == null ||
+          (request.resource.data.get('notas', null) is string &&
+            request.resource.data.get('notas', null).size() <= 500)
+        ) &&
+        (
+          request.resource.data.get('referenciaLedger', null) == null ||
+          (request.resource.data.get('referenciaLedger', null) is string &&
+            request.resource.data.get('referenciaLedger', null).size() <= 120)
+        ) &&
+        request.resource.data.creadoPor == request.auth.uid &&
+        request.resource.data.createdAt == request.time;
+      allow update: if canFiscal() &&
+        // Tipo, período y vencimiento son la identidad de la obligación.
+        request.resource.data.tipo == resource.data.tipo &&
+        request.resource.data.periodo == resource.data.periodo &&
+        request.resource.data.vencimiento == resource.data.vencimiento &&
+        request.resource.data.creadoPor == resource.data.creadoPor &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'estado', 'comprobante', 'notas', 'actualizadoEn', 'actualizadoPor'
+        ]) &&
+        request.resource.data.estado in ['pendiente', 'presentada', 'vencida'] &&
+        (
+          resource.data.estado == request.resource.data.estado ||
+          (resource.data.estado == 'pendiente' && request.resource.data.estado in ['presentada', 'vencida']) ||
+          (resource.data.estado == 'vencida' && request.resource.data.estado == 'presentada')
+        ) &&
+        (
+          request.resource.data.get('comprobante', null) == null ||
+          (request.resource.data.get('comprobante', null) is string &&
+            request.resource.data.get('comprobante', null).size() <= 300)
+        ) &&
+        (
+          request.resource.data.get('notas', null) == null ||
+          (request.resource.data.get('notas', null) is string &&
+            request.resource.data.get('notas', null).size() <= 500)
+        ) &&
+        request.resource.data.actualizadoPor == request.auth.uid &&
+        request.resource.data.actualizadoEn == request.time;
+      allow delete: if false;
+    }
+
+    match /fiscalAuditoria/{registroId} {
+      allow read: if canFiscal();
+      allow create: if canFiscal() &&
+        request.resource.data.keys().hasOnly([
+          'actorUid', 'actorRol', 'entidad', 'entidadId', 'campo',
+          'valorAnterior', 'valorNuevo', 'origen', 'createdAt', 'inmutable'
+        ]) &&
+        request.resource.data.actorUid == request.auth.uid &&
+        request.resource.data.actorRol in ['admin', 'fiscal'] &&
+        request.resource.data.entidad is string &&
+        request.resource.data.entidad.size() > 0 &&
+        request.resource.data.entidad.size() <= 80 &&
+        request.resource.data.entidadId is string &&
+        request.resource.data.entidadId.size() > 0 &&
+        request.resource.data.entidadId.size() <= 120 &&
+        request.resource.data.campo is string &&
+        request.resource.data.campo.size() > 0 &&
+        request.resource.data.campo.size() <= 80 &&
+        'valorAnterior' in request.resource.data &&
+        'valorNuevo' in request.resource.data &&
+        // Valores escalares acotados: sin blobs ni objetos libres con PII.
+        (
+          request.resource.data.valorAnterior == null ||
+          request.resource.data.valorAnterior is string ||
+          request.resource.data.valorAnterior is number ||
+          request.resource.data.valorAnterior is bool
+        ) &&
+        (
+          request.resource.data.valorNuevo == null ||
+          request.resource.data.valorNuevo is string ||
+          request.resource.data.valorNuevo is number ||
+          request.resource.data.valorNuevo is bool
+        ) &&
+        (
+          request.resource.data.get('origen', null) == null ||
+          (request.resource.data.get('origen', null) is string &&
+            request.resource.data.get('origen', null).size() <= 120)
+        ) &&
+        request.resource.data.inmutable == true &&
+        request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // T-208 / F-18.9: alertas proactivas de Yvan. Solo lectura admin/fiscal;
+    // las escribe el cron con Admin SDK (bypass de reglas). Sin update/delete
+    // desde el cliente y sin datos de estudiantes.
+    match /fiscalAlertas/{alertaId} {
+      allow read: if canFiscal();
+      allow write: if false;
     }
 
     // D2-FINANZAS: deuda del proveedor con la app y ledger append-only.
