@@ -10,15 +10,14 @@ import { getCorteFinanzas } from './financeUtils';
 import { formatearFechaCorte } from './useFinanceCorte';
 import {
   Activity, ArrowDownLeft, BarChart3, BookOpen, Calendar, Landmark,
-  LayoutDashboard, List, Lock, Receipt, Settings, Users, Wallet
+  LayoutDashboard, List, Lock, Settings, Users, Wallet
 } from 'lucide-react';
 
 const NAV = [
   { path: '/admin/finanzas/resumen', label: 'Resumen', icon: LayoutDashboard },
   { path: '/admin/finanzas/disponibilidad', label: 'Disponibilidad', icon: Lock },
-  { path: '/admin/finanzas/ingresos', label: 'Ingresos', icon: ArrowDownLeft },
+  { path: '/admin/finanzas/ingresos', label: 'Ingresos y egresos', icon: ArrowDownLeft },
   { path: '/admin/finanzas/comisiones', label: 'Comisiones', icon: Users },
-  { path: '/admin/finanzas/gastos', label: 'Gastos', icon: Receipt },
   { path: '/admin/finanzas/impuestos', label: 'Impuestos', icon: Landmark },
   { path: '/admin/finanzas/movimientos', label: 'Movimientos', icon: List },
   { path: '/admin/finanzas/reportes', label: 'Reportes', icon: BarChart3 },
