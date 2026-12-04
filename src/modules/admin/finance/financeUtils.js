@@ -16,6 +16,7 @@ import {
   inicioSemanaVenezuela
 } from '../../shared/utils/zonahoraria.js';
 import { CATEGORIAS, FINANZAS_DEFAULT, etiquetaCategoria, tipoCategoria } from './financeConstants.js';
+import { calcularIngresosMes } from '../utils/resumenAdmin.js';
 
 // Disponibilidad financiera: dinero cobrado menos lo comprometido. Es puro y
 // no escribe Firestore. El bloqueo se decide por estado lógico, no por fecha.
@@ -50,6 +51,16 @@ const hoyClaveDe = (hoy) => {
     if (coincidencia) return coincidencia[1];
   }
   return obtenerFechaVenezuela(hoy);
+};
+
+/**
+ * ¿La fecha (string, Date o Timestamp) cae en el mes calendario VET actual?
+ * Se usa para acotar ingresos y extras al mes visible en Inicio/Finanzas.
+ */
+export const esFechaDelMesActual = (valor, ahora = new Date()) => {
+  const fecha = fechaClave(valor);
+  if (!fecha) return false;
+  return fecha.slice(0, 7) === obtenerFechaVenezuela(ahora).slice(0, 7);
 };
 
 const diasCalendario = (desde, hasta) => {
@@ -159,7 +170,9 @@ export const aplicarCorte = (items, corte, { campo = 'fecha' } = {}) => {
   return items.filter((item) => {
     const fecha = campo === 'fechaSesion'
       ? fechaMayor(fechaClave(item?.fecha), fechaClave(item?.fecha2))
-      : fechaClave(item?.fecha);
+      : campo === 'fechaCompra'
+        ? (fechaClave(item?.createdAt) || fechaClave(item?.fechaCompra))
+        : fechaClave(item?.fecha);
     if (!fecha) return false;
     return fecha >= corteFecha;
   });
@@ -208,6 +221,43 @@ export const inferirCategoriaMovimiento = (mov = {}) => {
   if (desc.includes('impuesto') || desc.includes('iva') || desc.includes('igtf')) return 'impuesto';
   if (desc.includes('gasto')) return 'gasto_operativo';
   return mov.tipo === 'ingreso' ? 'ingreso_extra' : 'gasto_operativo';
+};
+
+/**
+ * Conciliación de ingresos del mes (T-202 / ERR-128).
+ * - `ingresosAprobados`: reservas y packs Aprobados por fecha de compra VET,
+ *   sin hijas de pack (la misma base del Inicio).
+ * - `cajaReservas`: movimientos `ingreso_reserva` del mes.
+ * - `extras`: otros ingresos del mes (no reserva); ya son caja.
+ * - `diferencia`: aprobado sin movimiento de caja (o con otra fecha/monto).
+ * Puro: no lee ni escribe Firestore.
+ */
+export const calcularConciliacionIngresos = ({
+  reservas = [],
+  packs = [],
+  movimientos = [],
+  ahora = new Date()
+} = {}) => {
+  const ingresosAprobados = calcularIngresosMes({ reservas, packs, ahora });
+  const ingresosMes = (movimientos || []).filter(
+    (mov) => mov?.tipo === 'ingreso' && esFechaDelMesActual(mov?.fecha ?? mov?.createdAt, ahora)
+  );
+  const cajaReservas = ingresosMes
+    .filter((mov) => inferirCategoriaMovimiento(mov) === 'ingreso_reserva')
+    .reduce((acc, mov) => acc + numero(mov?.monto), 0);
+  const extras = ingresosMes
+    .filter((mov) => inferirCategoriaMovimiento(mov) !== 'ingreso_reserva')
+    .reduce((acc, mov) => acc + numero(mov?.monto), 0);
+  const cajaTotal = redondear2(cajaReservas + extras);
+
+  return {
+    ingresosAprobados: redondear2(ingresosAprobados),
+    cajaReservas: redondear2(cajaReservas),
+    extras: redondear2(extras),
+    cajaTotal,
+    ingresosEconomicos: redondear2(ingresosAprobados + extras),
+    diferencia: redondear2(ingresosAprobados - cajaReservas)
+  };
 };
 
 export const normalizarMovimiento = (mov = {}) => {

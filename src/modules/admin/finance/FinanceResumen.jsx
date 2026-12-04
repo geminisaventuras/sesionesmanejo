@@ -9,14 +9,21 @@ import { formatearMonto } from '../../shared/utils/currency';
 import { Button } from '../../../components/UI';
 import { FinEmpty, FinKpi, FinSection, FinanceMovementRow } from './components/FinanceUI';
 import FinanceMovementModal from './components/FinanceMovementModal';
-import { calcularDeudas, calcularDisponibilidad, calcularResumen, getFinanzasConfig, ordenarMovimientos, aplicarCorte } from './financeUtils';
+import { calcularDeudas, calcularDisponibilidad, calcularResumen, getFinanzasConfig, ordenarMovimientos, aplicarCorte, calcularConciliacionIngresos } from './financeUtils';
 import { formatearFechaCorte, useFinanceCorte } from './useFinanceCorte';
+import { useIngresosPorCompra } from '../hooks/useIngresosPorCompra';
 
 const FinanceResumen = () => {
   const { reservas, instructores, proveedores, config, movimientos, saveMovimiento } = useContext(AppContext);
   const navigate = useNavigate();
   const [modal, setModal] = useState(null);
   const { corte, verHistorico } = useFinanceCorte();
+  const {
+    reservas: reservasCompras,
+    packs: packsCompras,
+    cargando: cargandoCompras,
+    error: errorCompras
+  } = useIngresosPorCompra();
   const moneda = config?.monedaPagoStaff || 'USD';
   const finanzas = getFinanzasConfig(config);
 
@@ -27,6 +34,22 @@ const FinanceResumen = () => {
   const movimientosBase = useMemo(
     () => (verHistorico ? movimientos : aplicarCorte(movimientos, corte, { campo: 'fecha' })),
     [movimientos, verHistorico, corte]
+  );
+  const reservasComprasCorte = useMemo(
+    () => (verHistorico ? reservasCompras : aplicarCorte(reservasCompras, corte, { campo: 'fechaCompra' })),
+    [reservasCompras, verHistorico, corte]
+  );
+  const packsComprasCorte = useMemo(
+    () => (verHistorico ? packsCompras : aplicarCorte(packsCompras, corte, { campo: 'fechaCompra' })),
+    [packsCompras, verHistorico, corte]
+  );
+  const conciliacion = useMemo(
+    () => calcularConciliacionIngresos({
+      reservas: reservasComprasCorte,
+      packs: packsComprasCorte,
+      movimientos: movimientosBase
+    }),
+    [reservasComprasCorte, packsComprasCorte, movimientosBase]
   );
 
   const resumen = useMemo(
@@ -73,7 +96,13 @@ const FinanceResumen = () => {
             : 'Sin corte activo')}
       </p>
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <FinKpi label="Ingresos del mes" value={formatearMonto(resumen.ingresosCaja, moneda)} icon={ArrowDownLeft} tone="emerald" hint="Caja registrada" />
+        <FinKpi
+          label="Ingresos del mes"
+          value={cargandoCompras || errorCompras ? '—' : formatearMonto(conciliacion.ingresosEconomicos, moneda)}
+          icon={ArrowDownLeft}
+          tone="emerald"
+          hint="Reservas aprobadas + extras"
+        />
         <FinKpi label="Egresos del mes" value={formatearMonto(resumen.egresosCaja, moneda)} icon={ArrowUpRight} tone="rose" hint="Pagos y gastos" />
         <FinKpi label="Utilidad de caja" value={formatearMonto(resumen.utilidadCaja, moneda)} icon={BarChart3} tone="blue" hint={`${Math.round(resumen.margen)}% margen`} />
         <FinKpi label="Por pagar personal" value={formatearMonto(deudas.total, moneda)} icon={Clock} tone="amber" hint={`${deudas.deudasInst.length + deudas.deudasProv.length} personas`} />
@@ -143,7 +172,13 @@ const FinanceResumen = () => {
           <div className="space-y-2">
             {deudas.total > 0 && <p className="text-xs bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-amber-800 font-bold">{formatearMonto(deudas.total, moneda)} pendiente a personal.</p>}
             {pendientes > 0 && <p className="text-xs bg-blue-50 border border-blue-200 rounded-xl p-2.5 text-blue-800 font-bold">{pendientes} reservas pendientes de aprobación.</p>}
-            <p className="text-xs bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-600">Ingresos devengados: {formatearMonto(resumen.ingresosDevengados, moneda)} · Comisiones: {formatearMonto(resumen.comisionesDevengadas, moneda)}.</p>
+            <p className={`text-xs border rounded-xl p-2.5 font-bold ${conciliacion.diferencia === 0
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-amber-50 border-amber-200 text-amber-800'}`}
+            >
+              Ingresos por reservas: {formatearMonto(conciliacion.ingresosAprobados, moneda)} · Caja cobrada: {formatearMonto(conciliacion.cajaTotal, moneda)} · {conciliacion.diferencia === 0 ? 'Conciliado' : `Diferencia: ${formatearMonto(conciliacion.diferencia, moneda)}`}.
+            </p>
+            <p className="text-xs bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-600">Comisiones devengadas: {formatearMonto(resumen.comisionesDevengadas, moneda)}.</p>
             {deudas.total === 0 && pendientes === 0 && <p className="text-xs text-emerald-700 font-bold py-4 text-center">Sin alertas críticas.</p>}
           </div>
         </FinSection>

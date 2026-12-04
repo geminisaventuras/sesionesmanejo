@@ -208,7 +208,7 @@ const AdminResumen = () => {
         {/* KPIs de color (sin cambios de paleta) */}
         <div className="grid shrink-0 grid-cols-2 gap-2 lg:grid-cols-4 lg:gap-3">
           <TarjetaResumen
-            titulo="Ingresos Mes"
+            titulo="Ingresos por reservas"
             valor={cargandoIngresos || errorIngresos ? '—' : `${MONEDA_INGRESOS} ${ingresosMes}`}
             color="bg-gradient-to-br from-emerald-600 to-emerald-800"
             icon={DollarSign}
