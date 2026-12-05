@@ -2,6 +2,7 @@ import { doc, setDoc, query, collection, where, orderBy, limit, Timestamp, delet
 import { db } from '../../shared/firebase/firebase';
 import { construirLockIds, construirLocksPorSlot } from '../utils/solapamientoHelpers';
 import { clasificarConflictoLock, clasificarRenovacion, esMismoSlotLock } from '../utils/locksHelpers';
+import { ahoraServidorMs } from '../../shared/utils/relojServidor';
 
 const MAX_LIMPIEZA = 10;
 // ERR-114: 15 min para cubrir el viaje de pago (pago movil/transferencia).
@@ -51,7 +52,7 @@ export const LockService = {
     }
 
     const batch = writeBatch(db);
-    const expiresAt = Timestamp.fromMillis(Date.now() + LOCK_DURATION_MS - CLOCK_SKEW_MARGIN_MS);
+    const expiresAt = Timestamp.fromMillis((await ahoraServidorMs()) + LOCK_DURATION_MS - CLOCK_SKEW_MARGIN_MS);
     const datosBase = {
       esquema: 'recursos-v1',
       // ERR-114 / anti-acaparamiento: la vida total del lock se acota en reglas
@@ -170,7 +171,7 @@ export const LockService = {
    *    actualizar `expiresAt`. En ese caso devuelve `lock-own-active`.
    */
   async renovarLocksPropios(lockIds, userId, lockId, metadata = {}) {
-    const expiresAt = Timestamp.fromMillis(Date.now() + LOCK_DURATION_MS - CLOCK_SKEW_MARGIN_MS);
+    const expiresAt = Timestamp.fromMillis((await ahoraServidorMs()) + LOCK_DURATION_MS - CLOCK_SKEW_MARGIN_MS);
     const declarados = metadata?.fecha
       ? construirLocksPorSlot({ lockId, ...metadata })
       : null;
@@ -259,7 +260,7 @@ export const LockService = {
 
       const lockData = lockSnap.data();
       const lockIds = construirLockIds({ lockId, ...lockData });
-      const expiresAt = Timestamp.fromMillis(Date.now() + LOCK_DURATION_MS - CLOCK_SKEW_MARGIN_MS);
+      const expiresAt = Timestamp.fromMillis((await ahoraServidorMs()) + LOCK_DURATION_MS - CLOCK_SKEW_MARGIN_MS);
       const snapshots = await Promise.all(
         lockIds.map(id => getDoc(doc(db, 'locks', id)))
       );

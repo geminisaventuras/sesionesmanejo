@@ -33,7 +33,7 @@ import { ArrowRight, Check, Award, Bike } from 'lucide-react';
 
 import { validarPaso1, validarPaso4 } from '../../shared/schemas/validations';
 import { formatearSede } from '../../shared/utils/sedesHelpers';
-import { normalizarDatosPersonales } from '../../shared/utils/textoHelpers';
+import { normalizarCedula, normalizarDatosPersonales } from '../../shared/utils/textoHelpers';
 import { resolverUbicacionInscripcion } from '../../shared/utils/geografiaHelpers';
 
 
@@ -149,7 +149,10 @@ const {
        // Preserva F5 vía performance.navigation.type === 'reload'.
        // FIX-PACK-FLAG-RESIDUAL-V2: ALT-E (contrato explícito) + TTL numérico 4h.
        // Reemplaza performance.getEntriesByType (roto en SPA: refleja solo carga inicial).
-       const hasNewIntent = location.state !== null && location.state !== undefined;
+       // ERR-134: una entrada nueva sin flowId (URL directa/PWA/marcador) también
+       // cuenta como intención nueva; si no es pack, limpia el flag residual.
+       // Un F5 de un flujo activo conserva flowId y NO entra aquí.
+       const hasNewIntent = (location.state !== null && location.state !== undefined) || esEntradaNueva;
        const isExplicitlyNotPack = hasNewIntent && location.state?.esPack !== true;
 
        // ALT-E: si hay intención explícita NO-pack, limpiar flags de pack.
@@ -300,8 +303,8 @@ const {
         if (!isMounted) return;
 
         if (progreso.success && progreso.data) {
-          const cedulaGuardada = progreso.data.cedula || progreso.data.datosFormulario?.cedula;
-          const cedulaIngresada = form.cedula;
+          const cedulaGuardada = normalizarCedula(progreso.data.cedula || progreso.data.datosFormulario?.cedula);
+          const cedulaIngresada = normalizarCedula(form.cedula);
           if (cedulaIngresada && cedulaGuardada && cedulaIngresada !== cedulaGuardada) {
             showToast('La cédula no coincide con la registrada. No puedes continuar.', 'error');
             if (ctx.logoutUser) await ctx.logoutUser();
@@ -316,7 +319,9 @@ const {
           }
           if (progreso.data.datosFormulario) {
             const pasoRestaurado = String(progreso.data.paso || '2');
-            updateForm(progreso.data.datosFormulario);
+            // ERR-134: este restore es solo para flujos no-pack (FASE 4 ya salió
+            // para pack); no heredar esPack/packId de un progreso contaminado.
+            updateForm({ ...progreso.data.datosFormulario, esPack: false, packId: null });
             setStep(pasoRestaurado);
             updateFlow({
               flowId: crearFlowId(),
@@ -652,6 +657,10 @@ const {
   useEffect(() => {
     if (!esPack || !packId || !ctx.cursos?.length) return;
     if (esRecarga) return;
+    if (!ctx.authReady) return;
+    // Esperar el perfil SSOT: con fbUser ya resuelto y user aún null, el
+    // formulario se precargaría vacío y pisaría la identidad guardada.
+    if (ctx.fbUser && !ctx.user) return;
     if (packInicializadoRef.current) return;
 
     const pack = (ctx.packs || []).find(p => String(p.id) === String(packId));
@@ -1611,6 +1620,16 @@ if (necesitaMoto) {
       }
     }
 
+    // Guardia de sesión (ERR-133): si la sesión de Firebase dejó de ser válida
+    // mientras el usuario estaba en el paso 3, la escritura del lock falla con
+    // permission-denied genérico. Cortamos aquí con un mensaje claro y no un
+    // callejón sin salida.
+    if (!ctx.fbUser?.uid || !auth.currentUser || auth.currentUser.uid !== ctx.fbUser.uid) {
+      showToast('Tu sesión expiró. Vuelve a iniciar sesión para separar el horario.', 'error');
+      navigate('/login');
+      return;
+    }
+
     const lockAnterior = lockId;
     selectingHorarioRef.current = true;
     setIsSelectingHorario(true); setSelectingBlockId(bloque.id);
@@ -1658,13 +1677,23 @@ if (necesitaMoto) {
       sessionStorage.removeItem(LOCK_CONTEXT_KEY);
       if (codigo === 'lock-owner-mismatch' || codigo === 'lock-taken') showToast('Este horario acaba de ser separado por otro usuario.', 'error');
       else if (codigo === 'lock-own-active') showToast('Ya tienes este horario separado. Continúa con el pago o espera a que expire.', 'info');
-      else if (codigo === 'permission-denied') showToast('No pudimos separar el horario. Revisa tu sesión o intenta de nuevo.', 'error');
+      else if (codigo === 'lock-write-denied' || codigo === 'permission-denied') {
+        // El lock no se pudo escribir y no hay conflicto clasificable (sesión
+        // cambiada o lock huérfano de un intento previo). No es un dead-end:
+        // damos una acción concreta en vez de "intenta de nuevo" en bucle.
+        if (!auth.currentUser) {
+          showToast('Tu sesión expiró. Vuelve a iniciar sesión para separar el horario.', 'error');
+          navigate('/login');
+        } else {
+          showToast('Ese horario acaba de quedar ocupado o tu sesión cambió. Recarga la página y elige otro horario.', 'error');
+        }
+      }
       else if (codigo === 'network-error' || codigo === 'unavailable') showToast('Error de conexión. Intente de nuevo.', 'error');
       else showToast(result.error?.message || 'No se pudo bloquear el horario', 'error');
     }
     selectingHorarioRef.current = false;
     setIsSelectingHorario(false); setSelectingBlockId(null);
-  }, [lockId, form, disponibilidad, ctx, isSelectingHorario, activeLocks, bloqueosAdmin, bloqueosProveedor, bloqueosInstructor, updateLockId, updateForm, updateLockExpiresAt, showToast]);
+  }, [lockId, form, disponibilidad, ctx, isSelectingHorario, activeLocks, bloqueosAdmin, bloqueosProveedor, bloqueosInstructor, updateLockId, updateForm, updateLockExpiresAt, showToast, navigate]);
   const handleRenovarLock = useCallback(async () => {
     if (!lockId || renovacionUsada) return;
     const bloqueActual = (disponibilidad?.bloques || []).find(b => b.id === form.horaId)
@@ -1805,16 +1834,64 @@ if (necesitaMoto) {
               sessionStorage.setItem('inscripcion_generatedPin', pinGuardado);
                             updateForm({ pin: pinGuardado });
               if (datosFormulario && Object.keys(datosFormulario).length > 0) {
-                const cedulaIngresada = form.cedula;
-                const cedulaGuardada = datosFormulario.cedula;
-                  if (cedulaIngresada !== cedulaGuardada) {
+                const uidActual = loginResult.data?.user?.uid || auth.currentUser?.uid;
+                const correoProgreso = form.correo || progreso.data.correo || '';
+                const cedulaIngresada = normalizarCedula(form.cedula);
+                const cedulaGuardada = normalizarCedula(datosFormulario.cedula);
+                let datosCompletos = datosFormulario;
+                let identidadRecuperada = false;
+
+                const bloquearPorCedula = async () => {
                   showToast('La cédula no coincide con la registrada. No puedes continuar.', 'error');
                   setIsSubmitting(false);
                   // Cerrar sesión para forzar re-verificación en el siguiente intento
                   await AuthService.logout();
-                  return;
+                };
+
+                if (cedulaGuardada) {
+                  if (cedulaIngresada !== cedulaGuardada) {
+                    await bloquearPorCedula();
+                    return;
+                  }
+                } else {
+                  if (!cedulaIngresada) {
+                    showToast('Falta tu cédula para continuar. Vuelve al paso 1.', 'error');
+                    setIsSubmitting(false);
+                    return;
+                  }
+
+                  // El progreso quedó sin identidad: recuperar de la fuente
+                  // autoritativa y validar antes de permitir continuar.
+                  const perfilRes = await UsuarioService.obtenerPerfil(uidActual);
+                  const perfil = perfilRes.success ? (perfilRes.data || {}) : {};
+                  const cedulaPerfil = normalizarCedula(perfil.cedula);
+                  if (cedulaPerfil && cedulaPerfil !== cedulaIngresada) {
+                    await bloquearPorCedula();
+                    return;
+                  }
+                  if (!cedulaPerfil) {
+                    const verif = await AuthService.correoPorCedula(cedulaIngresada);
+                    const correoCedula = String(verif.data || '').trim().toLowerCase();
+                    if (!verif.success || !correoCedula || correoCedula !== correoProgreso.trim().toLowerCase()) {
+                      await bloquearPorCedula();
+                      return;
+                    }
+                  }
+
+                  datosCompletos = {
+                    ...datosFormulario,
+                    cedula: cedulaPerfil || cedulaIngresada,
+                    nombre: datosFormulario.nombre || perfil.nombre || '',
+                    apellido: datosFormulario.apellido || perfil.apellido || ''
+                  };
+                  identidadRecuperada = true;
                 }
-                updateForm(datosFormulario);
+
+                updateForm(datosCompletos);
+                if (identidadRecuperada && uidActual) {
+                  ReservaService.guardarProgreso(uidActual, progreso.data.paso || '4', datosCompletos, correoProgreso)
+                    .catch((err) => console.warn('[InscripcionView] No se pudo completar la identidad del progreso:', err));
+                }
               }
               
               showToast('Sesión recuperada. Continuando donde la dejaste...', 'success');

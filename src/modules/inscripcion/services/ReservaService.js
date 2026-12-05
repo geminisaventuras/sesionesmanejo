@@ -18,6 +18,7 @@ import { obtenerFechaVenezuela } from '../../shared/utils/zonahoraria';
 import { evaluarSlotPasado, fechaVetHoy } from '../../shared/utils/reservaHelpers.js';
 import { emitirEvento } from '../../shared/services/NotificacionesEventos';
 import { normalizarDatosPersonales } from '../../shared/utils/textoHelpers';
+import { combinarDatosFormulario } from '../utils/progresoHelpers.js';
 import {
   DIAS_GRACIA_PACK,
   aMsVencimiento,
@@ -455,8 +456,7 @@ export const ReservaService = {
         pin: pinFinal,
         paso: Number(paso),
         datosFormulario: {
-          ...(existente.datosFormulario || {}),
-          ...normalizarDatosPersonales(datosFormulario),
+          ...combinarDatosFormulario(existente.datosFormulario, normalizarDatosPersonales(datosFormulario)),
           pin: pinFinal
         },
         updatedAt: Timestamp.now(),

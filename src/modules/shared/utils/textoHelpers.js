@@ -24,3 +24,11 @@ export function normalizarDatosPersonales(datos) {
   }
   return salida;
 }
+
+/**
+ * Normaliza una cédula para comparar: deja solo dígitos y conserva ceros.
+ * No se usa para almacenar, solo para validar coincidencias.
+ */
+export function normalizarCedula(valor) {
+  return String(valor ?? '').replace(/\D/g, '');
+}

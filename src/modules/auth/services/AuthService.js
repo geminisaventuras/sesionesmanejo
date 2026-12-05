@@ -93,7 +93,7 @@ export const AuthService = {
         datosFormulario: { cedula, correo },
         updatedAt: Timestamp.now(),
         createdAt: Timestamp.now()
-      });
+      }, { merge: true });
       
       return { success: true, data: { user, pin } };
       
@@ -103,6 +103,19 @@ export const AuthService = {
         return { success: false, error: { code: 'already-enrolled', message: 'El estudiante ya está inscrito' } };
       if (error.code === 'auth/weak-password')
         return { success: false, error: { code: 'weak-pin', message: 'El PIN es demasiado débil' } };
+      return { success: false, error: { code: error.code, message: error.message } };
+    }
+  },
+
+  // Devuelve el correo ligado a una cédula en `cedulasRegistradas` (fuente
+  // autoritativa para completar progresos con identidad vacía).
+  async correoPorCedula(cedula) {
+    const limpia = String(cedula || '').replace(/\D/g, '');
+    if (!limpia) return { success: false, error: { code: 'invalid-cedula' } };
+    try {
+      const snap = await getDoc(doc(db, 'cedulasRegistradas', limpia));
+      return { success: true, data: snap.exists() ? (snap.data().correo || '') : null };
+    } catch (error) {
       return { success: false, error: { code: error.code, message: error.message } };
     }
   },
